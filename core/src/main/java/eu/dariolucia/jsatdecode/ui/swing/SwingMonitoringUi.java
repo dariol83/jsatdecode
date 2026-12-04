@@ -116,6 +116,7 @@ public final class SwingMonitoringUi {
                     if (closing.get()) return;
                     MonitoringWindow view = new MonitoringWindow(settings, spectra, symbols, title, this::requestClose, rfWidth::set, baseWidth::set);
                     view.onRfSmoothing(controller::rfSmoothingLevel);
+                    view.onRfAveragingDomain(controller::rfAveragingDomain);
                     window.set(view);
                     view.setVisible(true);
                 });

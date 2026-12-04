@@ -61,6 +61,32 @@ public final class Spectrum {
     }
 
     /**
+     * Converts a power observation to dB, optionally averaging in the selected domain.
+     * The input and destination must be distinct; scratch may alias the input.
+     * The caller owns the averager and resets it when its domain changes.
+     *
+     * @param power power bins
+     * @param scratch equally sized scratch array
+     * @param destination equally sized dB output, distinct from scratch
+     * @param floorDb finite dB floor
+     * @param average optional thread-confined averaging state
+     * @param domain averaging domain
+     */
+    public static void averagePowerToDb(double[] power, double[] scratch, double[] destination, double floorDb,
+                                        ExponentialAverager average, SpectrumAveragingDomain domain) {
+        Objects.requireNonNull(domain, "domain");
+        if (scratch == destination) throw new IllegalArgumentException("Scratch and destination must be distinct");
+        if (domain == SpectrumAveragingDomain.LINEAR_POWER) {
+            if (average != null) { average.update(power, scratch); powerToDb(scratch, destination, floorDb); }
+            else powerToDb(power, destination, floorDb);
+        } else {
+            powerToDb(power, scratch, floorDb);
+            if (average != null) average.update(scratch, destination);
+            else System.arraycopy(scratch, 0, destination, 0, scratch.length);
+        }
+    }
+
+    /**
      * Writes max(floorDb, 20 log10(magnitude)); zero maps to the floor and NaN stays NaN.
      *
      * @param magnitude   non-null nonnegative amplitudes, NaN and positive infinity allowed

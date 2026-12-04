@@ -1,6 +1,7 @@
 package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.dsp.fft.WindowFunction;
+import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -11,7 +12,7 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
                          int gain, int rxBufferSamples, double minDb, double maxDb, WindowFunction window,
                          double fftRate, int fftSize, int averaging, int waterfallRate,
                          Path storageFolder, RecordingFormat storageFormat, boolean sidebarCollapsed,
-                         int windowWidth, int windowHeight, InspectorSourceSettings source) {
+                         int windowWidth, int windowHeight, InspectorSourceSettings source, SpectrumAveragingDomain averagingDomain) {
     private static final Set<Integer> RATES = Set.of(500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000, 5_000_000);
 
     InspectorSettings {
@@ -28,6 +29,7 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
         if (!Double.isFinite(minDb) || !Double.isFinite(maxDb) || minDb >= maxDb || minDb < -1000 || maxDb > 1000)
             throw new IllegalArgumentException("FFT minimum dB must be below maximum dB, within -1000..1000");
         Objects.requireNonNull(window, "FFT window type");
+        Objects.requireNonNull(averagingDomain, "FFT averaging domain");
         if (!Double.isFinite(fftRate) || fftRate < 0.5 || fftRate > 30)
             throw new IllegalArgumentException("FFT rate must be 0.5..30 Hz");
         if (fftSize < 1024 || fftSize > 131072 || (fftSize & (fftSize - 1)) != 0)
@@ -39,6 +41,15 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
         Objects.requireNonNull(storageFormat, "Storage format");
         windowWidth = Math.max(800, Math.min(16384, windowWidth));
         windowHeight = Math.max(600, Math.min(16384, windowHeight));
+    }
+
+    InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, int sampleRate, int decimation,
+                      int gain, int rxBufferSamples, double minDb, double maxDb, WindowFunction window,
+                      double fftRate, int fftSize, int averaging, int waterfallRate, Path storageFolder,
+                      RecordingFormat storageFormat, boolean sidebarCollapsed, int windowWidth, int windowHeight, InspectorSourceSettings source) {
+        this(ipAddress, frequencyHz, bandwidth, sampleRate, decimation, gain, rxBufferSamples, minDb, maxDb,
+                window, fftRate, fftSize, averaging, waterfallRate, storageFolder, storageFormat, sidebarCollapsed,
+                windowWidth, windowHeight, source, SpectrumAveragingDomain.LINEAR_POWER);
     }
 
     InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, int sampleRate, int decimation,
@@ -89,6 +100,6 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
     InspectorSettings withSource(InspectorSourceSettings selection) {
         return new InspectorSettings(ipAddress, frequencyHz, bandwidth, sampleRate, decimation, gain,
                 rxBufferSamples, minDb, maxDb, window, fftRate, fftSize, averaging, waterfallRate,
-                storageFolder, storageFormat, sidebarCollapsed, windowWidth, windowHeight, selection);
+                storageFolder, storageFormat, sidebarCollapsed, windowWidth, windowHeight, selection, averagingDomain);
     }
 }

@@ -41,6 +41,10 @@ are integers. A range includes both limits unless stated otherwise.
 | `application.configuration_name` | Configuration filename without its final extension; `session` without a file | Default FMComms2 IQ-recording name. |
 | `storage.folder` | Absent: no additional frame recording | Creates a frame-file output alongside the selected frame output. CLI equivalent: `--store <folder>`; see [frame files](#frame-file-output). |
 
+The optional spectrum UI accepts `ui.spectrum.averaging_domain=LINEAR_POWER`
+(default) or `DB_POWER`. The configured choice applies to RF and baseband;
+the live RF selector changes RF only. See [spectrum UI](spectrum-ui.md).
+
 ## File sources: WAV, CF32, CS16
 
 The same table applies to all three file sources; only format and sample-rate

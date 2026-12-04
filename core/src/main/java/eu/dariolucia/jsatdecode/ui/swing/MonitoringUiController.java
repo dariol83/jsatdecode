@@ -37,6 +37,11 @@ public final class MonitoringUiController implements AutoCloseable {
     private IntSupplier rfColumns, baseColumns;
     private SpectrumAnalysis rfAnalysis, baseAnalysis;
     private volatile int rfSmoothingLevel = SpectrumSettings.DEFAULT_RF_SMOOTHING_LEVEL;
+    private volatile eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain rfDomain;
+
+    void rfAveragingDomain(eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain domain) {
+        rfDomain = java.util.Objects.requireNonNull(domain);
+    }
 
     void rfSmoothingLevel(int level) {
         rfSmoothingLevel = level;
@@ -108,6 +113,7 @@ public final class MonitoringUiController implements AutoCloseable {
                                   Consumer<UiViewModel> display, Consumer<Throwable> diagnostics) {
         this(monitoring, taps, settings, display, diagnostics);
         this.spectrumSettings = Objects.requireNonNull(spectra);
+        this.rfDomain = spectra.averagingDomain();
         this.rfColumns = Objects.requireNonNull(rfColumns);
         this.baseColumns = Objects.requireNonNull(baseColumns);
     }
@@ -220,6 +226,7 @@ public final class MonitoringUiController implements AutoCloseable {
                             center = observedCenter(snapshot.values().get("source.center_frequency"));
                     }
                     rfAnalysis.smoothingLevel(rfSmoothingLevel);
+                    rfAnalysis.averagingDomain(rfDomain);
                     rfFrame = rfAnalysis.analyze(provider.rf(), rfColumns.getAsInt(), Double.isNaN(center) ? 0 : center, !Double.isNaN(center));
                 } catch (RuntimeException | Error e) {
                     if (fatal(e)) throw e;

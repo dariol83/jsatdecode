@@ -53,6 +53,7 @@ final class InspectorWindow extends JFrame {
     private final JSpinner fftRate;
     private final JComboBox<Integer> fftSize;
     private final JComboBox<String> averaging;
+    private final JComboBox<String> averagingDomain;
     private final JSpinner waterfallRate;
     private final JTextField storageFolder;
     private final JComboBox<RecordingFormat> storageFormat;
@@ -123,6 +124,9 @@ final class InspectorWindow extends JFrame {
         fftSize.setSelectedItem(initial.fftSize());
         averaging = new JComboBox<>(new String[]{"None", "Low", "Medium", "High", "Highest"});
         averaging.setSelectedIndex(initial.averaging());
+        averagingDomain = new JComboBox<>(new String[]{"Linear power", "dB power (SatDump-like)"});
+        averagingDomain.setSelectedIndex(initial.averagingDomain().ordinal());
+        averagingDomain.getAccessibleContext().setAccessibleName("FFT averaging domain");
         waterfallRate = integerSpinner(initial.waterfallRate(), 1, 15, 1);
         waterfallRate.setToolTipText("Waterfall lines per second, independent of the spectrum update rate.");
         storageFolder = new JTextField(initial.storageFolder().toString(), 16);
@@ -238,7 +242,8 @@ final class InspectorWindow extends JFrame {
                     number(minimumDb), number(maximumDb), (WindowFunction) window.getSelectedItem(), number(fftRate),
                     selected(fftSize), averaging.getSelectedIndex(), integer(waterfallRate), Path.of(folder),
                     (RecordingFormat) storageFormat.getSelectedItem(), !sidebarToggle.isSelected(),
-                    getWidth(), getHeight(), selection.equals(legacySelection) ? null : selection);
+                    getWidth(), getHeight(), selection.equals(legacySelection) ? null : selection,
+                    eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain.values()[averagingDomain.getSelectedIndex()]);
             lastValidSettings = result;
             return result;
         } finally {
@@ -383,7 +388,8 @@ final class InspectorWindow extends JFrame {
         row(panel, 3, "Rate (Hz)", fftRate);
         row(panel, 4, "Samples", fftSize);
         row(panel, 5, "Averaging", averaging);
-        fftControls.addAll(List.of(minimumDb, maximumDb, window, fftRate, fftSize, averaging));
+        row(panel, 6, "FFT averaging domain", averagingDomain);
+        fftControls.addAll(List.of(minimumDb, maximumDb, window, fftRate, fftSize, averaging, averagingDomain));
         return panel;
     }
 
@@ -459,7 +465,7 @@ final class InspectorWindow extends JFrame {
             saved = new InspectorSettings(v.ipAddress(), v.frequencyHz(), v.bandwidth(), v.sampleRate(),
                     v.decimation(), v.gain(), v.rxBufferSamples(), v.minDb(), v.maxDb(), v.window(), v.fftRate(),
                     v.fftSize(), v.averaging(), v.waterfallRate(), v.storageFolder(), v.storageFormat(),
-                    !sidebarToggle.isSelected(), getWidth(), getHeight(), v.source());
+                    !sidebarToggle.isSelected(), getWidth(), getHeight(), v.source(), v.averagingDomain());
         }
         closing = true;
         fftChanges.stop();

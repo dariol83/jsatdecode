@@ -5,6 +5,7 @@ import eu.dariolucia.jsatdecode.api.taps.ComplexTap;
 import eu.dariolucia.jsatdecode.dsp.fft.ComplexFft;
 import eu.dariolucia.jsatdecode.dsp.fft.ExponentialAverager;
 import eu.dariolucia.jsatdecode.dsp.fft.Spectrum;
+import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
 import eu.dariolucia.jsatdecode.dsp.fft.Window;
 import eu.dariolucia.jsatdecode.ui.swing.SpectrumFrame.State;
 import eu.dariolucia.jsatdecode.ui.swing.UiViewModel.TapStatus;
@@ -22,6 +23,13 @@ final class SpectrumAnalysis {
     private Window window;
     private ExponentialAverager average;
     private int smoothingLevel;
+    private SpectrumAveragingDomain domain;
+
+    void averagingDomain(SpectrumAveragingDomain next) {
+        if (domain == next) return;
+        domain = java.util.Objects.requireNonNull(next);
+        if (average != null) average.reset();
+    }
 
     void smoothingLevel(int level) {
         if (level < 0 || level > 4) throw new IllegalArgumentException("Invalid smoothing level");
@@ -44,10 +52,13 @@ final class SpectrumAnalysis {
     private boolean rangeReady;
     private long rangeUpdated;
     private double displayFloor, displayCeiling;
+    private long analyzedTimestamp;
+    private boolean analyzed;
 
     SpectrumAnalysis(String name, SpectrumSettings settings) {
         this.name = name;
         this.settings = settings;
+        domain = settings.averagingDomain();
         tap = new TapStatus(name, false, 0, Double.NaN);
         last = empty(State.WAITING, 0);
     }
@@ -81,6 +92,19 @@ final class SpectrumAnalysis {
             return last = empty(State.INVALID, snapshot.timestampNanos());
         }
         if (count < settings.fftSize() || requestedColumns <= 0) return last;
+        int columns = Math.min(Math.min(requestedColumns, settings.maximumColumns()), settings.fftSize());
+        if (analyzed && snapshot.timestampNanos() == analyzedTimestamp && last.state() == State.READY) {
+            boolean rangeChanged = updateRange(now);
+            if (reduced.length != columns) {
+                reduced = new double[columns];
+                Spectrum.reduceMaximum(power, reduced);
+                rangeChanged = true;
+            }
+            if (rangeChanged) {
+                last = new SpectrumFrame(name, State.READY, settings, rate, center, absolute, snapshot.timestampNanos(), reduced, displayFloor, displayCeiling);
+            }
+            return last;
+        }
         if (fft == null) allocate();
         // Validate before mutating averaging. Snapshot indexed reads avoid an
         // additional temporary float-IQ array on every analysis observation.
@@ -97,10 +121,18 @@ final class SpectrumAnalysis {
         fft.forward(real, imaginary);
         Spectrum.power(real, imaginary, power);
         Spectrum.fftShift(power, shifted);
-        if (average != null) average.update(shifted, shifted);
-        Spectrum.powerToDb(shifted, power, settings.floorDb());
+        Spectrum.averagePowerToDb(shifted, shifted, power, settings.floorDb(), average, domain);
         // Adapt each plot independently from all analyzed bins, before display
         // reduction can hide low levels. Only the observer worker scans the data.
+        updateRange(now);
+        if (reduced == null || reduced.length != columns) reduced = new double[columns];
+        Spectrum.reduceMaximum(power, reduced);
+        analyzedTimestamp = snapshot.timestampNanos();
+        analyzed = true;
+        return last = new SpectrumFrame(name, State.READY, settings, rate, center, absolute, snapshot.timestampNanos(), reduced, displayFloor, displayCeiling);
+    }
+
+    private boolean updateRange(long now) {
         if (!rangeReady || now - rangeUpdated >= 1_000_000_000L) {
             double minimum = Double.POSITIVE_INFINITY, maximum = Double.NEGATIVE_INFINITY;
             for (double db : power)
@@ -113,12 +145,10 @@ final class SpectrumAnalysis {
                 displayCeiling = maximum + 10;
                 rangeUpdated = now;
                 rangeReady = true;
+                return true;
             }
         }
-        int columns = Math.min(Math.min(requestedColumns, settings.maximumColumns()), settings.fftSize());
-        if (reduced == null || reduced.length != columns) reduced = new double[columns];
-        Spectrum.reduceMaximum(power, reduced);
-        return last = new SpectrumFrame(name, State.READY, settings, rate, center, absolute, snapshot.timestampNanos(), reduced, displayFloor, displayCeiling);
+        return false;
     }
 
     SpectrumFrame error() {
@@ -133,6 +163,7 @@ final class SpectrumAnalysis {
     private void reset() {
         if (average != null) average.reset();
         rangeReady = false;
+        analyzed = false;
     }
 
     private SpectrumFrame empty(State state, long timestamp) {

@@ -1,6 +1,7 @@
 package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.dsp.fft.WindowFunction;
+import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -42,7 +43,8 @@ final class InspectorPreferences {
                     Path.of(p.getProperty("storage_folder", d.storageFolder().toString())),
                     RecordingFormat.valueOf(p.getProperty("storage_format", d.storageFormat().name())),
                     Boolean.parseBoolean(p.getProperty("sidebar_collapsed", Boolean.toString(d.sidebarCollapsed()))),
-                    integer(p, "width", d.windowWidth()), integer(p, "height", d.windowHeight()), source(p));
+                    integer(p, "width", d.windowWidth()), integer(p, "height", d.windowHeight()), source(p),
+                    SpectrumAveragingDomain.valueOf(p.getProperty("fft_averaging_domain", "LINEAR_POWER")));
             if (!Double.isFinite(restored.effectiveSampleRate()) || restored.effectiveSampleRate() <= 0 || restored.centerFrequency() < 0)
                 throw new IllegalArgumentException("Invalid source sample rate or center frequency");
             return restored;
@@ -67,6 +69,7 @@ final class InspectorPreferences {
         p.setProperty("fft_rate", Double.toString(s.fftRate()));
         p.setProperty("fft_size", Integer.toString(s.fftSize()));
         p.setProperty("averaging", Integer.toString(s.averaging()));
+        p.setProperty("fft_averaging_domain", s.averagingDomain().name());
         p.setProperty("waterfall_rate", Integer.toString(s.waterfallRate()));
         p.setProperty("storage_folder", s.storageFolder().toString());
         p.setProperty("storage_format", s.storageFormat().name());

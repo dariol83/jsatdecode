@@ -30,6 +30,12 @@ final class MonitoringWindow extends JFrame {
     private final SpectrumPanel rf, baseband;
     private java.util.function.IntConsumer smoothingChanged = level -> {
     };
+    private java.util.function.Consumer<eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain> domainChanged = domain -> { };
+
+    void onRfAveragingDomain(java.util.function.Consumer<eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain> listener) {
+        requireEdt();
+        domainChanged = listener;
+    }
 
     void onRfSmoothing(java.util.function.IntConsumer listener) {
         requireEdt();
@@ -132,7 +138,7 @@ final class MonitoringWindow extends JFrame {
         baseband = new SpectrumPanel("Baseband spectrum", spectra, baseWidth);
         JPanel rfContainer = new JPanel(new BorderLayout());
         rfContainer.add(rf, BorderLayout.CENTER);
-        rfContainer.add(rfControls(), BorderLayout.SOUTH);
+        rfContainer.add(rfControls(spectra), BorderLayout.SOUTH);
         plots.add(rfContainer);
         constellation = new ConstellationPanel(symbols);
         JPanel lowerPlots = new JPanel(new GridLayout(1, 2, 8, 8));
@@ -160,7 +166,7 @@ final class MonitoringWindow extends JFrame {
         setExtendedState(getExtendedState() | JFrame.MAXIMIZED_BOTH);
     }
 
-    private JPanel rfControls() {
+    private JPanel rfControls(SpectrumSettings settings) {
         JPanel controls = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
         JToggleButton automatic = new JToggleButton("Auto range", true);
         JSlider minimum = new JSlider(-200, 100, -150), maximum = new JSlider(-200, 100, 0);
@@ -198,6 +204,12 @@ final class MonitoringWindow extends JFrame {
         controls.add(maximum);
         controls.add(new JLabel("FFT smoothing"));
         controls.add(smoothing);
+        JComboBox<String> domain = new JComboBox<>(new String[]{"Linear power", "dB power (SatDump-like)"});
+        domain.setSelectedIndex(settings.averagingDomain().ordinal());
+        domain.getAccessibleContext().setAccessibleName("RF FFT averaging domain");
+        domain.addActionListener(e -> domainChanged.accept(eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain.values()[domain.getSelectedIndex()]));
+        controls.add(new JLabel("Averaging domain"));
+        controls.add(domain);
         return controls;
     }
 

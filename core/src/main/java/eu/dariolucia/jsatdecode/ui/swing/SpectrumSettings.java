@@ -3,6 +3,7 @@ package eu.dariolucia.jsatdecode.ui.swing;
 import eu.dariolucia.jsatdecode.api.config.Configuration;
 import eu.dariolucia.jsatdecode.api.config.ConfigurationException;
 import eu.dariolucia.jsatdecode.dsp.fft.WindowFunction;
+import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
 
 import java.util.Locale;
 import java.util.Objects;
@@ -19,9 +20,16 @@ import java.util.Objects;
  * @param ceilingDb      finite display ceiling greater than the floor
  * @param maximumColumns display storage bound, 1 through 4096
  * @param rfCenterHz     explicit nonnegative RF center or NaN for monitoring metadata
+ * @param averagingDomain domain used for exponential averaging
  */
 public record SpectrumSettings(int fftSize, WindowFunction window, double rfHz, double basebandHz, double averageAlpha,
-                               double floorDb, double ceilingDb, int maximumColumns, double rfCenterHz) {
+                               double floorDb, double ceilingDb, int maximumColumns, double rfCenterHz,
+                               SpectrumAveragingDomain averagingDomain) {
+    /** Creates settings with the original linear-power averaging behavior. */
+    public SpectrumSettings(int fftSize, WindowFunction window, double rfHz, double basebandHz, double averageAlpha,
+                            double floorDb, double ceilingDb, int maximumColumns, double rfCenterHz) {
+        this(fftSize, window, rfHz, basebandHz, averageAlpha, floorDb, ceilingDb, maximumColumns, rfCenterHz, SpectrumAveragingDomain.LINEAR_POWER);
+    }
     static final int DEFAULT_RF_SMOOTHING_LEVEL = 3; // High: eightfold averaging
 
     /**
@@ -36,9 +44,11 @@ public record SpectrumSettings(int fftSize, WindowFunction window, double rfHz, 
      * @param ceilingDb      display ceiling
      * @param maximumColumns bounded columns
      * @param rfCenterHz     explicit RF center, or NaN when unspecified
+     * @param averagingDomain domain used for exponential averaging
      */
     public SpectrumSettings {
         Objects.requireNonNull(window, "window");
+        Objects.requireNonNull(averagingDomain, "averagingDomain");
         if (fftSize < 512 || fftSize > 131072 || (fftSize & (fftSize - 1)) != 0 ||
                 !Double.isFinite(rfHz) || rfHz < 0.5 || rfHz > 30 || !Double.isFinite(basebandHz) || basebandHz < 0.5 || basebandHz > 30 ||
                 !Double.isFinite(averageAlpha) || averageAlpha <= 0 || averageAlpha > 1 ||
@@ -62,10 +72,17 @@ public record SpectrumSettings(int fftSize, WindowFunction window, double rfHz, 
         } catch (IllegalArgumentException e) {
             throw new ConfigurationException("Invalid ui.fft.window", e);
         }
+        SpectrumAveragingDomain domain;
+        try {
+            domain = SpectrumAveragingDomain.valueOf(configuration.asMap().containsKey("spectrum.averaging_domain")
+                    ? configuration.getString("spectrum.averaging_domain") : "LINEAR_POWER");
+        } catch (IllegalArgumentException e) {
+            throw new ConfigurationException("Invalid ui.spectrum.averaging_domain", e);
+        }
         return new SpectrumSettings(integer(configuration, "fft.size", 4096), window, number(configuration, "refresh.spectrum_hz", 15),
                 number(configuration, "refresh.baseband_hz", 15), number(configuration, "spectrum.average_alpha", 1),
                 number(configuration, "spectrum.floor_db", -140), number(configuration, "spectrum.ceiling_db", 80),
-                integer(configuration, "spectrum.maximum_columns", 2048), number(configuration, "spectrum.rf_center_frequency_hz", Double.NaN));
+                integer(configuration, "spectrum.maximum_columns", 2048), number(configuration, "spectrum.rf_center_frequency_hz", Double.NaN), domain);
     }
 
     private static double number(Configuration c, String key, double fallback) {

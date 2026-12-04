@@ -273,3 +273,14 @@ and preferences lifecycle in a child JVM with isolated home/AppData directories.
 Run `mvn -pl inspector -am verify` from the repository root for automated Inspector checks.
 Desktop test runners require a graphical desktop; live reception and storage
 measurements require a PlutoPlus and a suitable output device.
+
+# FFT averaging domain
+
+The FFT settings include a separate averaging-domain selector. `Linear power`
+is the default and averages power before conversion to dB; `dB power (SatDump-like)`
+converts each observation to dB first. The existing averaging
+strength and FFT window remain unchanged. Changing the domain resets only FFT
+averaging history, without reconnecting the source or interrupting recording.
+The preference is stored as `fft_averaging_domain=LINEAR_POWER` or `DB_POWER`;
+older preferences default to `LINEAR_POWER`. This matches SatDump's smoothing
+order, not its window or absolute FFT scaling.

@@ -147,6 +147,10 @@ final class InspectorAnalysis implements AutoCloseable {
                     configure(settings, current, now);
                     nextSpectrum = now;
                 } else {
+                    if (configured.averagingDomain() != settings.averagingDomain()) {
+                        if (average != null) average.reset();
+                        spectrumSettings = displaySettings(settings);
+                    }
                     // Cadence-only edits retain plans, traces and averaging,
                     // and restart only the corresponding display deadline.
                     if (configured.fftRate() != settings.fftRate()) nextSpectrum = now;
@@ -258,8 +262,7 @@ final class InspectorAnalysis implements AutoCloseable {
         fft.forward(real, imaginary);
         Spectrum.power(real, imaginary, power);
         Spectrum.fftShift(power, shifted);
-        if (average != null) average.update(shifted, shifted);
-        Spectrum.powerToDb(shifted, power, settings.minDb());
+        Spectrum.averagePowerToDb(shifted, shifted, power, settings.minDb(), average, settings.averagingDomain());
         if (reduced == null || reduced.length != width) reduced = new double[width];
         Spectrum.reduceMaximum(power, reduced);
         analyzedFrame = new SpectrumFrame("RF spectrum", SpectrumFrame.State.READY, spectrumSettings, current.ring.sampleRate(),
@@ -275,7 +278,7 @@ final class InspectorAnalysis implements AutoCloseable {
 
     private SpectrumSettings displaySettings(InspectorSettings settings) {
         return new SpectrumSettings(settings.fftSize(), settings.window(), settings.fftRate(), settings.fftRate(),
-                1, settings.minDb(), settings.maxDb(), MAX_COLUMNS, center());
+                1, settings.minDb(), settings.maxDb(), MAX_COLUMNS, center(), settings.averagingDomain());
     }
 
     private SpectrumFrame empty(InspectorSettings settings, SpectrumFrame.State state) {

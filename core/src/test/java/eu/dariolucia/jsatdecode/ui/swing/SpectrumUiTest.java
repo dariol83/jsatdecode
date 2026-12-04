@@ -122,7 +122,7 @@ public final class SpectrumUiTest {
         var empty=new ComplexSnapshot(new float[0],0,48000,99);
         check(analyze(a,empty,n,0,false)==second,"empty observation retains last trace");
         check(analyze(a,tone(128,48000,16,0.1),n,0,false)==second,"partial observation never zero pads");
-        var third=analyze(a,half,n,0,false);
+        var third=analyze(a,tone(n,48000,64,0.5),n,0,false);
         near(third.dbAt(peak(third)),10*Math.log10(n*(double)n*(0.75*0.8125+0.25*0.25)),1e-5,"skipped snapshots do not advance EMA");
         var moved=analyze(a,half,n,100,true);
         near(moved.dbAt(peak(moved)),20*Math.log10(n*0.5),1e-5,"RF retune resets history");

@@ -123,8 +123,24 @@ These display limits do not change the numerical FFT floor or decoder processing
 
 The RF FFT smoothing combo offers Lowest, Low, Medium, High (default) and Highest.
 Their averaging factors are 1, 2, 4, 8 and 16: each divides the configured
-spectrum.average_alpha by that factor for linear-power EMA on the observer worker.
+spectrum.average_alpha by that factor for EMA in the selected domain on the observer worker.
 High starts selected and active, giving alpha=0.125 with the default configured alpha=1.
 Changing levels resets RF averaging history; Lowest preserves the configured
 implementation. Baseband averaging is unchanged. Controls apply to the current
 window; selections are not saved.
+
+# Averaging domain
+
+`ui.spectrum.averaging_domain` accepts `LINEAR_POWER` (default) or `DB_POWER`.
+Linear power mode averages FFT power before converting it to dB; dB power mode
+converts each observation to dB before averaging. Both use the same averaging
+strength, FFT window, scaling and dB floor. The configured choice applies to RF
+and baseband; the RF averaging-domain control changes only the RF display and
+resets its averaging history without changing the source. dB power mode follows
+SatDump's smoothing order, not its complete window or FFT calibration.
+
+Verification on 2026-12-04: `mvn -o -pl api,core,inspector -am verify`
+and `mvn -o verify` passed with JDK 25. Deterministic JUnit checks cover the
+impulse and recovery formulas, domain changes, repeated observations, numerical
+floor, nonfinite values and configuration. Graphical desktop interaction was
+not exercised in this run.
