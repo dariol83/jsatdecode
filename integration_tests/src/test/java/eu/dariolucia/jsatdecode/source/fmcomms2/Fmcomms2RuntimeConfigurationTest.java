@@ -17,11 +17,115 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Real local IIOD transactions, including a streaming socket blocked in READBUF. */
 class Fmcomms2RuntimeConfigurationTest {
+    /** Verifies W1C framing and cached observations while streaming is blocked. */
+    @Test
+    void overflowDiagnosticsUseSeparateConnectionAndClearOnlyOverflow() throws Exception {
+        try (Peer peer = new Peer(); Fmcomms2SampleSource source = diagnosticSource(peer, true)) {
+            peer.debug = true;
+            source.setSampleSink(block -> { });
+            source.start();
+            assertTrue(peer.readPending.await(5, TimeUnit.SECONDS));
+            await(() -> "ACTIVE".equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state")));
+            peer.status.set("0x80000002");
+            await(() -> Long.valueOf(0x80000002L).equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.last_status")));
+            assertEquals(0L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations"));
+            peer.status.set("0x80000006");
+            await(() -> Long.valueOf(1).equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.clears")));
+            assertEquals(1L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations"));
+            assertEquals(List.of("0x80000088 0x00000004"), peer.clears);
+            source.updateConfiguration(new Configuration(Map.of("frequency", 145000000L)));
+            source.stop();
+            assertEquals(1L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations"));
+        }
+    }
+
+    /** Reporting-only mode counts a sticky assertion once and rearms on zero. */
+    @Test
+    void overflowReportingOnlyAndFailure() throws Exception {
+        try (Peer peer = new Peer(); Fmcomms2SampleSource source = diagnosticSource(peer, false)) {
+            peer.debug = true;
+            source.setSampleSink(block -> { });
+            source.start();
+            await(() -> "ACTIVE".equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state")));
+            peer.status.set("4");
+            await(() -> Long.valueOf(1).equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations")));
+            Thread.sleep(200);
+            assertEquals(1L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations"));
+            assertTrue(peer.clears.isEmpty());
+            peer.status.set("0");
+            await(() -> Long.valueOf(0).equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.last_status")));
+            peer.status.set("6");
+            await(() -> Long.valueOf(2).equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations")));
+            peer.status.set("invalid");
+            await(() -> "ERROR".equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state")));
+            assertEquals(1L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.errors"));
+            assertEquals(ComponentState.RUNNING, source.state());
+        }
+    }
+
+    /** Unsupported firmware never receives a debug transaction. */
+    @Test
+    void missingDebugCapabilityIsUnavailable() throws Exception {
+        try (Peer peer = new Peer(); Fmcomms2SampleSource source = diagnosticSource(peer, true)) {
+            source.setSampleSink(block -> { });
+            source.start();
+            assertEquals("UNAVAILABLE", source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state"));
+            assertEquals(1, peer.connections.get());
+            assertTrue(peer.requests.stream().noneMatch(s -> s.contains("DEBUG")));
+        }
+    }
+
+    /** A failed W1C retains the observation and does not increment clears. */
+    @Test
+    void failedClearIsReportedWithoutFailingAcquisition() throws Exception {
+        try (Peer peer = new Peer(); Fmcomms2SampleSource source = diagnosticSource(peer, true)) {
+            peer.debug = true;
+            source.setSampleSink(block -> { });
+            source.start();
+            await(() -> "ACTIVE".equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state")));
+            peer.failClear = true;
+            peer.status.set("4");
+            await(() -> "ERROR".equals(source.monitoringSnapshot().values().get("source.rx_fifo_overflow.state")));
+            assertEquals(1L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.observations"));
+            assertEquals(0L, source.monitoringSnapshot().values().get("source.rx_fifo_overflow.clears"));
+            assertEquals(ComponentState.RUNNING, source.state());
+        }
+    }
+
+    /** Cancelling closes a diagnostic connection blocked on a response. */
+    @Test
+    void stopCancelsBlockedDiagnosticConnection() throws Exception {
+        try (Peer peer = new Peer(); Fmcomms2SampleSource source = diagnosticSource(peer, true)) {
+            peer.debug = true;
+            peer.pauseDebug = true;
+            source.setSampleSink(block -> { });
+            source.start();
+            assertTrue(peer.debugPending.await(5, TimeUnit.SECONDS));
+            source.requestStop();
+            source.stop();
+            assertTrue(source.failure().isEmpty());
+            assertFalse(Thread.getAllStackTraces().keySet().stream().anyMatch(t -> t.isAlive() && t.getName().equals("jsatdecode-fmcomms2-overflow-diagnostics")));
+        }
+    }
+
+    private static Fmcomms2SampleSource diagnosticSource(Peer peer, boolean clear) {
+        return new Fmcomms2SourceFactory().create(new Configuration(Map.of("uri", "ip:127.0.0.1:" + peer.port(),
+                "frequency", 137100000L, "buffer_size", 8, "block_samples", 8,
+                "diagnostics.rx_overflow.enabled", true, "diagnostics.rx_overflow.poll_ms", 50,
+                "diagnostics.rx_overflow.clear", clear)));
+    }
+
+    private static void await(java.util.function.BooleanSupplier condition) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+        while (!condition.getAsBoolean() && System.nanoTime() < deadline) Thread.sleep(10);
+        assertTrue(condition.getAsBoolean(), "Timed out waiting for diagnostics");
+    }
     @Test
     void runtimeUpdatesUseIndependentControlAndPreserveTheSampleClock() throws Exception {
         runtimeUpdates(false);
@@ -124,6 +228,10 @@ class Fmcomms2RuntimeConfigurationTest {
         final Thread acceptor;
         volatile String rejectAttribute;
         volatile boolean pauseControl, closing;
+        volatile boolean debug, failClear, pauseDebug;
+        final CountDownLatch debugPending = new CountDownLatch(1);
+        final AtomicReference<String> status = new AtomicReference<>("0");
+        final List<String> clears = new CopyOnWriteArrayList<>();
         volatile Throwable failure;
 
         Peer() throws IOException {
@@ -159,7 +267,9 @@ class Fmcomms2RuntimeConfigurationTest {
                     }
                     if (command.startsWith("TIMEOUT ") || command.startsWith("SET ")) send(output, "0\n");
                     else if (command.equals("PRINT")) {
-                        byte[] xml = Fmcomms2SourceTest.xml("le:S12/16>>0", 0).getBytes(StandardCharsets.UTF_8);
+                        String description = Fmcomms2SourceTest.xml("le:S12/16>>0", 0);
+                        if (debug) description = description.replace("name='cf-ad9361-lpc'>", "name='cf-ad9361-lpc'><debug-attribute name='direct_reg_access'/>");
+                        byte[] xml = description.getBytes(StandardCharsets.UTF_8);
                         send(output, xml.length + "\n"); output.write(xml); send(output, "\n");
                     } else if (command.startsWith("WRITE ")) {
                         int split = command.lastIndexOf(' ');
@@ -167,10 +277,19 @@ class Fmcomms2RuntimeConfigurationTest {
                         byte[] bytes = input.readNBytes(count);
                         if (bytes.length != count) throw new EOFException();
                         String attribute = command.substring(6, split);
-                        if (rejectAttribute != null && attribute.endsWith(rejectAttribute)) send(output, "-22\n");
+                        if (attribute.endsWith(" DEBUG direct_reg_access")) {
+                            String value = new String(bytes, StandardCharsets.US_ASCII).replace("\0", "");
+                            if (pauseDebug) { debugPending.countDown(); input.read(); return; }
+                            if (!value.equals("0x80000088")) {
+                                clears.add(value);
+                                if (failClear) { send(output, "-5\n"); continue; }
+                                status.set("0x80000002");
+                            }
+                            send(output, count + "\n");
+                        } else if (rejectAttribute != null && attribute.endsWith(rejectAttribute)) send(output, "-22\n");
                         else { attributes.put(attribute, bytes); send(output, count + "\n"); }
                     } else if (command.startsWith("READ ")) {
-                        byte[] bytes = attributes.get(command.substring(5));
+                        byte[] bytes = command.endsWith(" DEBUG direct_reg_access") ? status.get().getBytes(StandardCharsets.US_ASCII) : attributes.get(command.substring(5));
                         send(output, bytes.length + "\n"); output.write(bytes); send(output, "\n");
                     } else if (command.startsWith("OPEN ")) { mask = command.split(" ")[3]; send(output, "0\n"); }
                     else if (command.startsWith("READBUF ")) {

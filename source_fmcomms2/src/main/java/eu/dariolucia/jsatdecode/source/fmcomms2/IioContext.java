@@ -22,7 +22,7 @@ final class IioContext {
     record Channel(String id, boolean output, int index, String format, Map<String, Attribute> attributes) {
     }
 
-    record Device(String id, String name, List<Channel> channels, Map<String, Attribute> attributes) {
+    record Device(String id, String name, List<Channel> channels, Map<String, Attribute> attributes, Map<String, Attribute> debugAttributes) {
         Channel channel(String id, boolean output) throws IOException {
             return channels.stream().filter(c -> c.id.equals(id) && c.output == output).findFirst()
                     .orElseThrow(() -> new IOException("Missing IIO channel " + this.id + " " + id + (output ? " OUTPUT" : " INPUT")));
@@ -172,7 +172,7 @@ final class IioContext {
                 // Reproduce libiio's channel numbering, including shift order for packed fields.
                 channels.sort(Comparator.comparingInt((Channel c) -> c.index < 0 ? Integer.MAX_VALUE : c.index)
                         .thenComparingInt(c -> c.index < 0 ? 0 : formatShift(c.format)));
-                devices.add(new Device(id, device.getAttribute("name"), List.copyOf(channels), attributes(device)));
+                devices.add(new Device(id, device.getAttribute("name"), List.copyOf(channels), attributes(device), attributes(device, "debug-attribute")));
             }
             return new IioContext(devices);
         } catch (IOException e) {
@@ -191,8 +191,12 @@ final class IioContext {
     }
 
     private static Map<String, Attribute> attributes(Element parent) throws IOException {
+        return attributes(parent, "attribute");
+    }
+
+    private static Map<String, Attribute> attributes(Element parent, String tag) throws IOException {
         Map<String, Attribute> result = new LinkedHashMap<>();
-        for (Element element : children(parent, "attribute")) {
+        for (Element element : children(parent, tag)) {
             String name = token(element.getAttribute("name"));
             if (result.put(name, new Attribute(name, element.getAttribute("filename"))) != null)
                 throw new IOException("Duplicate IIO attribute");

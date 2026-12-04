@@ -2,6 +2,7 @@
 module eu.dariolucia.jsatdecode.source.fmcomms2 {
     requires transitive eu.dariolucia.jsatdecode.api;
     requires java.xml;
+    requires java.logging;
 
     exports eu.dariolucia.jsatdecode.source.fmcomms2;
 

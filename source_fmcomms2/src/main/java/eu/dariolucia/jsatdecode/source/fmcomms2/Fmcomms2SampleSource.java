@@ -74,6 +74,7 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
     private Configuration currentConfiguration;
     private volatile IioContext.Device controlPhy;
     private volatile IiodClient controlClient;
+    private volatile OverflowDiagnostics overflowDiagnostics;
     private final CountDownLatch completion = new CountDownLatch(1);
     private volatile ComponentState state = ComponentState.CONFIGURED;
     private volatile IiodClient client;
@@ -232,6 +233,11 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
                 device = adc.id();
                 controlPhy = phy;
                 connected = true;
+                if (settings.overflowEnabled() && adc.debugAttributes().containsKey("direct_reg_access")) {
+                    overflowDiagnostics = new OverflowDiagnostics(settings, adc.id());
+                    if (stopRequested) overflowDiagnostics.cancel();
+                    overflowDiagnostics.start();
+                }
                 worker = new Thread(() -> run(owned, adc.id(), layout), "jsatdecode-source-fmcomms2");
                 state = ComponentState.RUNNING;
                 worker.start();
@@ -459,6 +465,8 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
         } finally {
             if (iqPool != null) iqPool.close();
             connection.close();
+            OverflowDiagnostics diagnostic = overflowDiagnostics;
+            if (diagnostic != null) diagnostic.cancel();
             connected = false;
             finishAcquisition();
         }
@@ -515,6 +523,8 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
         if (owned != null) owned.close();
         IiodClient control = controlClient;
         if (control != null) control.close();
+        OverflowDiagnostics diagnostic = overflowDiagnostics;
+        if (diagnostic != null) diagnostic.cancel();
     }
 
     @Override
@@ -543,6 +553,8 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
         } catch (InterruptedException e) {
             interrupted = true;
         }
+        OverflowDiagnostics diagnostic = overflowDiagnostics;
+        if (diagnostic != null) diagnostic.join();
         Cf32Recorder recording = recorder;
         if (recording != null) recording.join();
         if (interrupted) Thread.currentThread().interrupt();
@@ -597,6 +609,15 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
                 Map.entry("source.reported_overruns", overruns), Map.entry("source.last_block_time_ns", lastTimestamp),
                 Map.entry("source.errors", failure == null ? 0L : 1L), Map.entry("source.failure", failure == null ? "" : failure.toString()),
                 Map.entry("source.timestamp_source", "host_anchored_sample_clock")));
+        OverflowDiagnostics diagnostic = overflowDiagnostics;
+        OverflowDiagnostics.Snapshot overflow = diagnostic == null ? OverflowDiagnostics.Snapshot.initial(settings.overflowEnabled()) : diagnostic.snapshot();
+        values.put("source.rx_fifo_overflow.state", overflow.state());
+        values.put("source.rx_fifo_overflow.observations", overflow.observations());
+        values.put("source.rx_fifo_overflow.clears", overflow.clears());
+        values.put("source.rx_fifo_overflow.last_status", overflow.lastStatus());
+        values.put("source.rx_fifo_overflow.last_seen_time_ns", overflow.lastSeen());
+        values.put("source.rx_fifo_overflow.errors", overflow.errors());
+        values.put("source.rx_fifo_overflow.last_error", overflow.lastError());
         Cf32Recorder recording = recorder;
         RecordingSettings rs = settings.recording();
         values.put("source.recording.enabled", rs.enabled());
@@ -646,6 +667,13 @@ public final class Fmcomms2SampleSource implements ManagedSampleSource, RuntimeC
             metric("source.elapsed_s", MonitoringType.DOUBLE, "s", "Monotonic elapsed time including startup and sink work"),
             metric("source.realtime_factor", MonitoringType.DOUBLE, "", "Delivered signal seconds divided by elapsed wall time"),
             metric("source.reported_overruns", MonitoringType.LONG, "errors", "IIOD EOVERFLOW responses; not a count of hidden hardware FIFO losses"),
+            metric("source.rx_fifo_overflow.state", MonitoringType.STRING, "", "Overflow diagnostics state"),
+            metric("source.rx_fifo_overflow.observations", MonitoringType.LONG, "", "Distinct observed assertions, not lost samples"),
+            metric("source.rx_fifo_overflow.clears", MonitoringType.LONG, "", "Successful overflow W1C writes"),
+            metric("source.rx_fifo_overflow.last_status", MonitoringType.LONG, "", "Last successfully read unsigned status"),
+            metric("source.rx_fifo_overflow.last_seen_time_ns", MonitoringType.LONG, "ns", "UTC time of last observed assertion"),
+            metric("source.rx_fifo_overflow.errors", MonitoringType.LONG, "", "Diagnostic failures"),
+            metric("source.rx_fifo_overflow.last_error", MonitoringType.STRING, "", "Last diagnostic failure"),
             metric("source.last_block_time_ns", MonitoringType.LONG, "ns", "Latest delivered block UTC epoch; zero before first delivery"),
             metric("source.errors", MonitoringType.LONG, "errors", "Retained terminal source failure count (0 or 1)"),
             metric("source.failure", MonitoringType.STRING, "", "First failure diagnostic, retained after close"),

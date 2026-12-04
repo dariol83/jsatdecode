@@ -18,12 +18,13 @@ record Fmcomms2Settings(String uri, String host, int port, long frequency, int s
                         int bufferSize, int blockSamples, int receiver, String gainMode, double gain, String rfPort,
                         boolean quadrature, boolean rfDc, boolean bbDc, String filterSource, byte[] filter,
                         int connectTimeout, int readTimeout, int serverTimeout, int kernelBuffers, String phy,
-                        String adc, RecordingSettings recording) {
+                        String adc, RecordingSettings recording, boolean overflowEnabled, int overflowPollMs, boolean overflowClear) {
     static Fmcomms2Settings read(Configuration c) {
         Set<String> allowed = Set.of("type", "uri", "frequency", "sample_rate", "bandwidth", "buffer_size", "block_samples",
                 "rx1_en", "rx2_en", "gain1", "gain2", "manual_gain1", "manual_gain2", "rf_port_select", "quadrature", "rfdc", "bbdc",
                 "filter_source", "filter", "connect_timeout_ms", "read_timeout_ms", "server_timeout_ms", "kernel_buffers",
-                "control_device", "stream_device", "fpga_decimation");
+                "control_device", "stream_device", "fpga_decimation", "diagnostics.rx_overflow.enabled",
+                "diagnostics.rx_overflow.poll_ms", "diagnostics.rx_overflow.clear");
         for (String key : c.asMap().keySet())
             if (!allowed.contains(key) && !RecordingSettings.KEYS.contains(key))
                 throw new ConfigurationException("Unknown FMComms2 setting: " + key);
@@ -94,7 +95,9 @@ record Fmcomms2Settings(String uri, String host, int port, long frequency, int s
                 bool(c, "quadrature", true), bool(c, "rfdc", true), bool(c, "bbdc", true), filterSource, filter,
                 integer(c, "connect_timeout_ms", 5000, 1, 120000), readTimeout, serverTimeout,
                 integer(c, "kernel_buffers", 4, 1, 64), text(c, "control_device", "ad9361-phy"), text(c, "stream_device", "cf-ad9361-lpc"),
-                RecordingSettings.read(c, block));
+                RecordingSettings.read(c, block), bool(c, "diagnostics.rx_overflow.enabled", false),
+                integer(c, "diagnostics.rx_overflow.poll_ms", 250, 50, 5000),
+                bool(c, "diagnostics.rx_overflow.clear", true));
     }
 
     private static boolean has(Configuration c, String key) {

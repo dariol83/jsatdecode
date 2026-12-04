@@ -387,3 +387,14 @@ rejection of incomplete complex scans.
 Mock protocol tests and loopback throughput cover the Java implementation.
 Hardware reception, driver/filter compatibility and sustained loss behavior
 require measurements with the connected device and reception settings.
+# RX FIFO overflow diagnostics
+
+Optional `diagnostics.rx_overflow.enabled` (default `false`) enables a source-owned daemon and a separate IIOD connection. `diagnostics.rx_overflow.poll_ms` defaults to 250 and accepts 50–5000 ms; `diagnostics.rx_overflow.clear` defaults to `true`. When disabled no diagnostic connection or worker is created. Diagnostics do not run on the acquisition or Inspector management thread. An unsupported stream device reports `UNAVAILABLE`; a diagnostic failure reports `ERROR` and stops polling without stopping acquisition.
+
+The stream device must advertise debug attribute `direct_reg_access`. The worker writes address `0x80000088`, then reads the attribute as an unsigned status. If bit `0x04` is observed, automatic clearing writes `0x80000088 0x00000004` (write one to clear); bit `0x02` and all other bits are left alone. This address/read pair is serialized on the worker connection, but another independent IIOD client can alter the selected address between commands.
+
+The first successful read is a baseline and is not counted; a set baseline is cleared when automatic clearing is enabled. Thus assertions before baseline can be missed. Polling can also miss flags cleared independently by hardware or drivers. A clear flag does not prove that no samples were lost, and observations are not a count or duration of lost samples. Without automatic clearing, another assertion is counted only after a zero is observed. Following a successful clear, a subsequent set read may represent a new assertion.
+
+Cached `source.rx_fifo_overflow.*` metrics are `state`, `observations`, `clears`, `last_status`, `last_seen_time_ns`, `errors`, and `last_error`. The initial status and timestamp are zero and do not establish that the hardware flag was clear. `source.reported_overruns` remains the independent IIOD EOVERFLOW count. Final diagnostic values remain available after stop.
+
+Qualification, 2026-12-04: `mvn -o -pl integration_tests,inspector -am verify` passed with JDK 25. Mocked IIOD JUnit coverage exercises concurrent streaming and retuning, W1C value and unrelated bits, sticky reporting, unsupported capability, malformed status, failed clear, and cancellation of blocked diagnostic I/O. Real hardware register access was not tested.
