@@ -2,6 +2,7 @@ package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.api.config.Configuration;
 import eu.dariolucia.jsatdecode.api.lifecycle.ComponentState;
+import eu.dariolucia.jsatdecode.api.monitoring.MonitoringSnapshot;
 import eu.dariolucia.jsatdecode.api.source.ComplexSampleBlock;
 import eu.dariolucia.jsatdecode.api.source.IqSampleView;
 import eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock;
@@ -243,6 +244,10 @@ final class InspectorReceiver implements AutoCloseable {
 
     boolean running() {
         return started && !closed && failure() == null && source.state() == ComponentState.RUNNING;
+    }
+
+    MonitoringSnapshot monitoringSnapshot() {
+        return source.monitoringSnapshot();
     }
 
     // Management polling is the sole logging path for source diagnostics. IIOD

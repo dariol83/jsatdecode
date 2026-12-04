@@ -6,6 +6,12 @@ recordings. Application code lives
 in `eu.dariolucia.jsatdecode.inspector` in the independent `inspector` module. It constructs no decoder,
 decoder runtime, distributor or JSatDecode monitoring session.
 
+The toolbar's RX overflow indicator shows a detected receive FIFO overflow or
+an IIOD-reported overrun for the current source session. It also indicates when
+FIFO monitoring is active, unavailable, or has failed. FIFO monitoring is
+optional; a clear indicator does not prove that no samples were lost. The
+indicator is reset when connecting a new source.
+
 The [Inspector deployment](../../deployment/README.md) includes JSatInspector
 and all runtime dependencies. After extraction, launch `bin/jsatinspector.bat`
 on Windows or `./bin/jsatinspector.sh` on Linux/macOS. Both scripts use the Java

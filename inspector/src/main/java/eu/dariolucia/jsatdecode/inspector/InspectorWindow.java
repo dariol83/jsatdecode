@@ -64,6 +64,7 @@ final class InspectorWindow extends JFrame {
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
     private final JLabel status = new JLabel("Disconnected");
+    private final eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator rxBuffer = new eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator();
     private final JPanel sidebarContainer = new JPanel(new BorderLayout());
     private final List<JComponent> fftControls = new ArrayList<>();
     private final SpectrumPanel spectrum;
@@ -182,6 +183,7 @@ final class InspectorWindow extends JFrame {
         JLabel information = new JLabel("Spectrum and IQ recorder");
         information.setBorder(new EmptyBorder(0, 7, 0, 0));
         toolbar.add(information);
+        toolbar.add(rxBuffer);
         status.setBorder(new EmptyBorder(5, 10, 6, 8));
         getContentPane().setLayout(new BorderLayout());
         add(toolbar, BorderLayout.NORTH);
@@ -367,6 +369,10 @@ final class InspectorWindow extends JFrame {
                 JOptionPane.showMessageDialog(this, e.getMessage(), "Invalid source setting", JOptionPane.ERROR_MESSAGE);
             }
         }
+    }
+
+    void setRxBufferState(eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State state) {
+        rxBuffer.setState(state);
     }
 
     private JPanel fftGroup() {

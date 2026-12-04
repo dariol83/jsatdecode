@@ -25,6 +25,7 @@ final class MonitoringWindow extends JFrame {
     private final JLabel carrierLock = new JLabel(), symbolLock = new JLabel(), frameLock = new JLabel();
     private final JLabel confidence = new JLabel("Unconfirmed SNR estimate");
     private final JLabel footer = new JLabel("Waiting for observations");
+    private final RxBufferIndicator rxBuffer = new RxBufferIndicator();
     private final ConstellationPanel constellation;
     private final SpectrumPanel rf, baseband;
     private java.util.function.IntConsumer smoothingChanged = level -> {
@@ -87,6 +88,7 @@ final class MonitoringWindow extends JFrame {
         lockIndicators.add(carrierLock);
         lockIndicators.add(symbolLock);
         lockIndicators.add(frameLock);
+        lockIndicators.add(rxBuffer);
         
         // Panel for reading and lock indicators on the same line with vertical centering
         // Use GridBagLayout to ensure both panels have the same height and are vertically centered
@@ -202,6 +204,7 @@ final class MonitoringWindow extends JFrame {
     void apply(UiViewModel model) {
         requireEdt();
         status.update(model.rows());
+        rxBuffer.setState(model.rxBufferState());
         Quality value = model.quality();
         quality.setValue(value.snrValid() ? (int) Math.round(value.percent()) : 0);
         quality.setString(value.snrValid() ? String.format(Locale.ROOT, "%.0f %%", value.percent()) : "Unavailable");

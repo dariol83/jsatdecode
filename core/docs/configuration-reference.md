@@ -101,8 +101,20 @@ limits than the configuration ranges below. Unknown source keys are rejected.
 | `source.read_timeout_ms` | `5000` | Integer socket read timeout, `1..120000` ms; must exceed `source.server_timeout_ms`. |
 | `source.control_device` | `ad9361-phy` | XML-advertised RF control device name or ID. |
 | `source.stream_device` | `cf-ad9361-lpc` | XML-advertised ADC stream device name or ID. |
+| `source.diagnostics.rx_overflow.enabled` | `false` | Enable optional RX FIFO overflow monitoring on the stream device. |
+| `source.diagnostics.rx_overflow.poll_ms` | `250` | Integer delay between diagnostic polls, `50..5000` ms. Validated even when monitoring is disabled. |
+| `source.diagnostics.rx_overflow.clear` | `true` | Clear the overflow flag after an observed assertion; `false` reports the sticky flag without clearing it. |
 
-These settings apply at startup; reconfiguration requires a new session.
+The diagnostic settings apply at startup and require a new session to change.
+They are inactive by default. When enabled, the stream device must advertise
+`direct_reg_access`; unsupported access is reported as unavailable, without
+stopping acquisition. The first read establishes a baseline and is not counted
+as an observation; a set baseline is cleared when automatic clearing is enabled.
+Polling can miss flags cleared between reads; observations
+are not a count of lost samples. With clearing disabled, another observation is
+counted only after a clear flag is observed. Automatic clearing writes only the
+overflow bit and leaves the separate underflow bit untouched.
+
 Details: [FMComms2 acquisition](fmcomms2-source.md).
 
 ### FMComms2 IQ recording

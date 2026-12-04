@@ -69,6 +69,7 @@ public final class JSatInspector {
         private volatile InspectorReceiver receiver;
         private volatile DropSampleTest activeTest;
         private Throwable reportedRecordingFailure;
+        private eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State reportedBufferState;
         private SpectrumFrame displayed;
 
         Session(InspectorPreferences preferences, InspectorSettings settings) {
@@ -89,6 +90,7 @@ public final class JSatInspector {
         @Override
         public void connect(InspectorSettings requested) {
             settings = requested;
+            window.setRxBufferState(eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State.UNAVAILABLE);
             window.setConnection(false, true);
             window.setStatus("Connecting to " + requested.sourceId() + "...");
             window.clearPlots();
@@ -244,6 +246,7 @@ public final class JSatInspector {
             window.setStatus("Updating source settings...");
             submit(() -> {
                 try {
+                    reportedBufferState = null;
                     InspectorReceiver current = receiver;
                     if (current == null) throw new IllegalStateException("Connect before updating source settings");
                     current.updateSource(requested);
@@ -300,6 +303,11 @@ public final class JSatInspector {
             if (closing.get() || receiver == null) return;
             try {
                 receiver.pollDiagnostics();
+                var bufferState = eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.from(receiver.monitoringSnapshot());
+                if (bufferState != reportedBufferState) {
+                    reportedBufferState = bufferState;
+                    onEdt(() -> window.setRxBufferState(bufferState));
+                }
                 Throwable failure = receiver.failure();
                 if (failure != null || !receiver.running()) {
                     InspectorReceiver completed = receiver;
@@ -328,7 +336,13 @@ public final class JSatInspector {
             receiver = null;
             InspectorAnalysis oldAnalysis = analysis;
             analysis = null;
-            try { if (oldReceiver != null) oldReceiver.close(); }
+            try {
+                if (oldReceiver != null) {
+                    oldReceiver.close();
+                    var finalBufferState = eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.from(oldReceiver.monitoringSnapshot());
+                    onEdt(() -> window.setRxBufferState(finalBufferState));
+                }
+            }
             finally { if (oldAnalysis != null) oldAnalysis.close(); }
         }
 

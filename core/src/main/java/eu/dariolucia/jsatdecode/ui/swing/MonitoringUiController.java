@@ -197,7 +197,7 @@ public final class MonitoringUiController implements AutoCloseable {
                 qualityInitialized = true;
             }
             if (active.get())
-                publish(new UiViewModel(rows, omitted, quality, tapStates, snapshot.timestampNanos(), spectrumSettings == null ? List.of() : List.of(rfFrame, baseFrame), symbolFrame));
+                publish(new UiViewModel(rows, omitted, quality, tapStates, snapshot.timestampNanos(), spectrumSettings == null ? List.of() : List.of(rfFrame, baseFrame), symbolFrame, RxBufferIndicator.from(snapshot)));
         } catch (RuntimeException | Error e) {
             if (fatal(e)) throw e;
             fail(e);

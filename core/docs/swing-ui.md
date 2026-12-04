@@ -185,3 +185,13 @@ java '-Djava.awt.headless=false' -cp 'core/target/classes;core/target/test-class
 Run this command from the repository root after compiling tests. A graphical
 desktop is required. Live-decoder CPU/throughput measurements require the actual
 decoder and input stream.
+# Receive buffer indicator
+
+The status header shows whether an RX FIFO overflow or an IIOD-reported overrun
+has been observed in the source session. It also shows when FIFO diagnostics are
+active, unavailable, or have failed. A lack of observed overflows does not prove
+that no samples were lost; FIFO diagnostics must be enabled in the source settings.
+
+Verification on 2026-12-04: `mvn -o -pl core,inspector -am verify` passed,
+including headless JUnit checks of indicator states and EDT updates. A graphical
+desktop smoke test was not run for this change.
