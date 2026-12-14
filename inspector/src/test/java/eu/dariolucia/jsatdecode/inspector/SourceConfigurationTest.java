@@ -31,7 +31,7 @@ class SourceConfigurationTest {
         };
         assertTrue(legacy.configurationProperties().isEmpty());
         var factories = InspectorSources.available();
-        assertTrue(factories.keySet().containsAll(List.of("fmcomms2", "cf32", "cs16", "wav")));
+        assertTrue(factories.keySet().containsAll(List.of("fmcomms2", "rtlsdr", "cf32", "cs16", "wav")));
         for (SampleSourceFactory factory : factories.values()) {
             var descriptors = factory.configurationProperties();
             assertEquals(descriptors.size(), descriptors.stream().map(SourcePropertyDescriptor::name).distinct().count());
@@ -40,7 +40,7 @@ class SourceConfigurationTest {
                 if (descriptor.defaultValue() != null) assertDoesNotThrow(() -> descriptor.parse(descriptor.defaultValue()));
                 assertThrows(UnsupportedOperationException.class, () -> descriptor.allowedValues().add("bad"));
             }
-            if (!factory.descriptor().id().equals("fmcomms2"))
+            if (List.of("cf32", "cs16", "wav").contains(factory.descriptor().id()))
                 assertTrue(descriptors.stream().noneMatch(SourcePropertyDescriptor::runtimeUpdatable));
         }
         assertTrue(property("cf32", "file").required());
@@ -63,6 +63,37 @@ class SourceConfigurationTest {
         assertThrows(ConfigurationException.class, () -> property("fmcomms2", "gain1").parse("unsupported"));
         assertThrows(ConfigurationException.class, () -> property("cf32", "sample_rate").parse("NaN"));
         assertThrows(ConfigurationException.class, () -> property("cf32", "sample_rate").parse("0"));
+    }
+
+    /** RTL-SDR uses the generic editor, preserves its settings and restricts live changes to advertised keys. */
+    @Test
+    void rtlSdrConfigurationAndPreferencesUseGenericSourceSupport() throws Exception {
+        var factory = InspectorSources.factory("rtlsdr");
+        var previous = InspectorSources.configuration(factory, new Configuration(Map.of(
+                "host", "127.0.0.1", "port", "1234", "frequency", "100000000",
+                "gain_mode", "manual", "gain_db", "25", "server.mode", "external")));
+        var next = InspectorSources.configuration(factory, new Configuration(Map.of(
+                "host", "127.0.0.1", "port", "1234", "frequency", "145000000",
+                "gain_mode", "manual", "gain_db", "32", "server.mode", "external")));
+        assertEquals(Map.of("frequency", 145000000L, "gain_db", 32.0),
+                InspectorSources.runtimeChanges(factory, previous, next).asMap());
+        assertThrows(ConfigurationException.class, () -> InspectorSources.runtimeChanges(factory, previous,
+                new Configuration(Map.of("host", "other-host"))));
+        assertFalse(property("rtlsdr", "sample_rate").runtimeUpdatable());
+        assertFalse(property("rtlsdr", "server.mode").runtimeUpdatable());
+        try (SampleSource source = InspectorSources.receiver("rtlsdr", previous)) {
+            assertInstanceOf(ManagedSampleSource.class, source);
+            assertInstanceOf(RuntimeConfigurableSampleSource.class, source);
+            assertInstanceOf(LeasedSampleSource.class, source);
+        }
+        var selection = new InspectorSourceSettings("rtlsdr", Map.of("host", "127.0.0.1",
+                "frequency", "145000000", "sample_rate", "2048000", "server.mode", "auto"), 2);
+        InspectorSettings settings = InspectorSettings.defaults().withSource(selection);
+        assertEquals(1024000, settings.effectiveSampleRate());
+        assertEquals(145000000, settings.centerFrequency());
+        InspectorPreferences preferences = new InspectorPreferences(directory.resolve("rtlsdr.properties"));
+        preferences.save(settings);
+        assertEquals(settings, preferences.load());
     }
 
     @Test

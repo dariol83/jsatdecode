@@ -60,6 +60,7 @@ All packages below start with `eu.dariolucia.jsatdecode`.
 | `source.file` | Shared file engine, range/pacing settings and source monitoring |
 | `source.cf32`, `source.cs16`, `source.wav` | File sources/factories and WAV/RF64 metadata validation |
 | `source.fmcomms2` | TCP IIOD acquisition, hardware configuration, diagnostics and IQ recording |
+| `source.rtlsdr` | rtl_tcp acquisition, CU8 conversion, runtime tuner commands and optional local server ownership |
 | `decoder.dummy` | Deterministic raw-IQ integration decoder |
 | `distribution.zmq` | SatDecode v1 PUB sockets, canonical CBOR, UTC mapping, bounded workers and frame-file recording |
 | `distribution.zmq.client` | SUB client, bounded wire decoding, callbacks and channel observations |

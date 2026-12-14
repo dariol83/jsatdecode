@@ -13,11 +13,13 @@ Public contracts and reusable spectrum utilities are in the independent
 File acquisition supports WAV, CF32 and CS16 recordings with sample ranges,
 repeat and optional real-time pacing. The `fmcomms2` source acquires normalized
 IQ from a PlutoPlus/FMComms2 IIOD TCP server using Java sockets and XML parsing.
-These providers are in the independent `source_file` and `source_fmcomms2`
-modules, discovered through the source factory service.
-It supports RF configuration, receiver selection and native FPGA decimation
-where exposed by the device. See [file sources](docs/file-sources.md) and
-[FMComms2 source](docs/fmcomms2-source.md).
+FMComms2 supports RF configuration, receiver selection and native FPGA decimation
+where exposed by the device. The `rtlsdr` source acquires from a local or remote
+`rtl_tcp` server and can manage a separately installed local server process.
+These providers are in the independent `source_file`, `source_fmcomms2` and
+`source_rtlsdr` modules, discovered through the source factory service.
+See [file sources](docs/file-sources.md), [FMComms2 source](docs/fmcomms2-source.md)
+and [RTL-SDR source](../source_rtlsdr/README.md).
 
 The built-in `dummy` decoder emits raw-IQ integration records. Mission decoders
 are separate Maven modules: [Elektro-L GGAK](../decoder_elektrol_ggak/README.md)
@@ -99,6 +101,7 @@ separately. Desktop and external-recording checks are opt-in; see the
 - [Runtime, CLI and output configuration](docs/runtime.md)
 - [File-source formats and lifecycle](docs/file-sources.md)
 - [FMComms2/PlutoPlus acquisition](docs/fmcomms2-source.md)
+- [RTL-SDR acquisition and managed rtl_tcp setup](../source_rtlsdr/README.md)
 - [Source IQ recording](docs/iq-recording.md)
 - [Decoded-frame recording](docs/frame-recording.md)
 - [ZMQ publisher configuration and mapping](docs/zmq-compatibility.md)

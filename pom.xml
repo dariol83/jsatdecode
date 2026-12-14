@@ -35,6 +35,7 @@
         <module>api</module>
         <module>source_file</module>
         <module>source_fmcomms2</module>
+        <module>source_rtlsdr</module>
         <module>distribution_zmq</module>
         <module>distribution_jtdp</module>
         <module>core</module>

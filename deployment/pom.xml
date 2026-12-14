@@ -29,6 +29,15 @@
         <dependency>
             <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-source-fmcomms2</artifactId><version>${project.version}</version>
         </dependency>
+        <dependency>
+            <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-source-rtlsdr</artifactId><version>${project.version}</version>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-api</artifactId><version>5.10.0</version><scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.junit.jupiter</groupId><artifactId>junit-jupiter-engine</artifactId><version>5.10.0</version><scope>test</scope>
+        </dependency>
     </dependencies>
     <build>
         <plugins>
@@ -43,13 +52,14 @@
                 </execution></executions>
             </plugin>
             <plugin>
-                <groupId>org.codehaus.mojo</groupId><artifactId>exec-maven-plugin</artifactId><version>3.5.1</version>
+                <groupId>org.apache.maven.plugins</groupId><artifactId>maven-surefire-plugin</artifactId><version>3.6.1</version>
                 <executions><execution>
-                    <id>deployment-checks</id><phase>verify</phase><goals><goal>java</goal></goals>
+                    <id>deployment-checks</id><phase>verify</phase><goals><goal>test</goal></goals>
                     <configuration>
-                        <mainClass>eu.dariolucia.jsatdecode.deployment.DeploymentTest</mainClass>
-                        <classpathScope>test</classpathScope><skip>${skipTests}</skip>
-                        <arguments><argument>${jsatdecode.archive}</argument><argument>${jsatinspector.archive}</argument></arguments>
+                        <systemPropertyVariables>
+                            <jsatdecode.archive>${jsatdecode.archive}</jsatdecode.archive>
+                            <jsatinspector.archive>${jsatinspector.archive}</jsatinspector.archive>
+                        </systemPropertyVariables>
                     </configuration>
                 </execution></executions>
             </plugin>

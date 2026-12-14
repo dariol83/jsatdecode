@@ -14,6 +14,7 @@ dependency order:
 | `api` | Public contracts and reusable FFT, monitoring, tap and time utilities; no external dependencies |
 | `source_file` | WAV, CF32 and CS16 source providers |
 | `source_fmcomms2` | FMComms2/PlutoPlus source provider |
+| `source_rtlsdr` | RTL-SDR source provider using a local or remote rtl_tcp server |
 | `distribution_zmq` | SatDecode ZMQ output and frame recording providers |
 | `distribution_jtdp` | TCP/JTDP output providers and shared listener registry |
 | `core` | Runtime, synthetic outputs, monitoring UI and reusable spectrum/UI components |
@@ -36,7 +37,7 @@ Mission DSP, framing, lock detectors and accounting remain in the decoder
 modules. Core has no dependency on these modules. Factories are discovered
 through `ServiceLoader`.
 
-The ten Java modules each contain a `module-info.java`; `deployment` and
+The eleven Java modules each contain a `module-info.java`; `deployment` and
 `integration_tests` are Maven-only projects. JPMS names, exported packages, service declarations and
 module-path development commands are documented in [Java modules](java-modules.md).
 
@@ -61,6 +62,12 @@ Inspector behavior. Desktop and recording-dependent runners require their
 respective environments and inputs; use their component documentation when
 running them directly. A build result does not establish live hardware behavior
 or mission performance on recordings that were not used in that run.
+
+RTL-SDR protocol/managed-process checks, runtime integration and Inspector
+configuration checks use JUnit. JUnit deployment checks also verify the RTL-SDR
+JAR, guide and CLI example, module dependencies and isolated provider discovery.
+All RTL-SDR build checks use repository fixtures and local sockets without
+hardware or installed native executables. `-DskipTests` skips these checks.
 
 ## Implementation constraints
 
@@ -148,6 +155,14 @@ the source. Exactly one RF receiver supplies the public complex stream.
 `source.fpga_decimation=1/2/4/8/16` selects native streaming decimation, with
 capability/readback checks and no software fallback. See
 [FMComms2 source](fmcomms2-source.md).
+
+The `rtlsdr` provider connects to an `rtl_tcp` server, converts CU8 I/Q to
+float32, supports leased blocks and applies live tuning/gain/ppm/AGC/bias
+updates on its acquisition connection. Auto mode can manage a separately
+installed local server process. Both application deployments include the
+provider, while core and Inspector retain only test dependencies on its concrete
+implementation. See the [RTL-SDR guide](../../source_rtlsdr/README.md) and
+[configuration reference](configuration-reference.md#rtl-sdr-live-source).
 
 `source.output_frequency_offset` applies a signed IQ rotation between source and
 decoder. Zero or absence selects the direct path. Runtime consumes this setting

@@ -2,12 +2,14 @@
 
 The `deployment` module creates separate Java 25 applications. Each ZIP or
 tar.gz contains its launchers, icon, documentation, license and runtime JARs.
-Maven and a native SDR library are not needed to run either application.
+Maven and a native SDR library in the Java process are not needed to run either
+application. RTL-SDR acquisition needs a separately installed `rtl_tcp` server
+and USB drivers on the receiver's computer; these are not bundled.
 
 | Archive | Runtime contents | Launcher |
 | --- | --- | --- |
-| `jsatdecode-<version>` | API, core, file/FMComms2 sources, ZMQ/JTDP providers, decoder-base, Elektro-L GGAK, Hinode and their third-party dependencies | `jsatdecoder.bat` / `jsatdecoder.sh` |
-| `jsatinspector-<version>` | API, core, Inspector and file/FMComms2 sources: five JARs, no mission decoder or transport JARs | `jsatinspector.bat` / `jsatinspector.sh` |
+| `jsatdecode-<version>` | API, core, file/FMComms2/RTL-SDR sources, ZMQ/JTDP providers, decoder-base, Elektro-L GGAK, Hinode and their third-party dependencies | `jsatdecoder.bat` / `jsatdecoder.sh` |
+| `jsatinspector-<version>` | API, core, Inspector and file/FMComms2/RTL-SDR sources: six JARs, no mission decoder or transport JARs | `jsatinspector.bat` / `jsatinspector.sh` |
 
 ## Build and extract
 
@@ -57,6 +59,7 @@ From the extracted **jsatdecode** directory on Windows:
 .\bin\jsatdecoder.bat --list-decoders
 .\bin\jsatdecoder.bat --list-sources
 .\bin\jsatdecoder.bat --config examples/decoder_hinode/hinode-wav.properties --set "source.file=C:/recordings/Hinode_90secs.wav" --headless -v
+.\bin\jsatdecoder.bat --config examples/core/rtlsdr-dummy.properties --set source.frequency=145000000 --headless
 ```
 
 On Linux/macOS use `./bin/jsatdecoder.sh` with the same arguments. Existing
@@ -78,6 +81,14 @@ source-specific settings, spectrum/waterfall and CF32/CS16 recording. It retains
 existing preferences and starts disconnected. A graphical desktop is required
 except for `--help` / `-h`.
 
+Select **RTL-SDR via rtl_tcp** to use an RTL-SDR receiver. The default endpoint
+is `127.0.0.1:1234`; configure another host/port for a remote server. In CLI
+properties use `source.type=rtlsdr`. `source.server.mode=auto` can reuse or launch
+a local server after a refused connection; supply `source.server.executable`
+when necessary. Inspector's editor uses these keys without the `source.` prefix.
+Both archives include the [RTL-SDR guide](../source_rtlsdr/README.md) and
+[configuration reference](../core/docs/configuration-reference.md#rtl-sdr-live-source).
+
 Core's `MainLauncher --inspector` selector remains available when the Inspector
 JAR is installed, including in the Inspector deployment. To install both apps
 in one module path, combine their `lib` contents while keeping a single version
@@ -95,10 +106,14 @@ option is needed. Provider discovery works with both JPMS registrations and
 classpath service resources. Third-party automatic-module filenames must be
 preserved. There are no added native dependencies.
 
-`verify` extracts each selected archive into a path with spaces, checks its
-module/dependency graph and isolated provider consumers, and runs its launchers
+`verify` runs the JUnit deployment checks, extracting each selected archive into
+a temporary path with spaces, checking its module/dependency graph and isolated
+provider consumers (including RTL-SDR on the module path and classpath), and running its launchers
 from a different directory. Windows and available POSIX shells are exercised.
+Temporary files are cleaned up after the checks, and `-DskipTests` skips them.
 The final migration report is in `docs/regression/step-9-final-migration.md`.
+RTL-SDR integration results and coverage limits are in
+`docs/regression/rtlsdr-integration.md`.
 
 See `docs/README.md`, `docs/core/docs/runtime.md`,
 `docs/inspector/docs/jsatinspector.md` and

@@ -8,7 +8,11 @@ name is `eu.dariolucia.jsatdecode.inspector`. It retains the existing
 Inspector depends on API and core's shared source registry and spectrum/UI
 components. It has no production dependency on a concrete source, decoder or
 distribution module. Sources are discovered through the API factory service.
-Include `source_file` and/or `source_fmcomms2` at runtime for acquisition.
+Include `source_file`, `source_fmcomms2` and/or `source_rtlsdr` at runtime for
+acquisition. Both application deployments include all three providers. RTL-SDR
+uses a separately installed `rtl_tcp` server; see its
+[source guide](../source_rtlsdr/README.md) and
+[configuration reference](../core/docs/configuration-reference.md#rtl-sdr-live-source).
 When the source offers leased samples, Inspector borrows them for synchronous
 analysis and retains independent claims for asynchronous recording. Queued
 claims are released on drain, rejection and writer failure; source shutdown

@@ -1,7 +1,8 @@
 # JSatInspector
 
 JSatInspector is a standalone Swing spectrum analyser and complex-IQ recorder
-for discovered sample-source providers, including PlutoPlus IIOD and WAV/CF32/CS16
+for discovered sample-source providers, including PlutoPlus IIOD, RTL-SDR over
+`rtl_tcp`, and WAV/CF32/CS16
 recordings. Application code lives
 in `eu.dariolucia.jsatdecode.inspector` in the independent `inspector` module. It constructs no decoder,
 decoder runtime, distributor or JSatDecode monitoring session.
@@ -48,6 +49,7 @@ one. No connection is offered when no source providers are installed.
 Setup-only settings and source selection are locked while connected. Advertised
 runtime properties remain editable; **Apply source changes** submits them on the
 management worker. FMComms2 supports live tuning frequency, RF bandwidth and gain;
+RTL-SDR supports live frequency, tuner gain mode/gain, ppm, digital AGC and bias tee;
 file-source settings require reconnecting. Invalid requests are reported without
 restarting the source. Hardware failures follow the provider's failure semantics.
 FFT window type, rate, size,
@@ -107,6 +109,30 @@ block capacity and center-frequency metadata. CF32/CS16 require a sample rate;
 WAV uses the header unless an explicit matching rate is supplied. Inspector uses
 the source's actual output rate and center metadata for analysis and recording.
 Nonrepeating files complete normally and unlock source selection for the next run.
+
+### RTL-SDR settings
+
+Select **RTL-SDR via rtl_tcp** while disconnected. Both application deployments
+include this provider. Configure `host` and `port` (defaults `127.0.0.1:1234`),
+`frequency` in Hz, `sample_rate` in complex samples/s, `gain_mode` and `gain_db`.
+The editor uses unprefixed provider keys; the CLI configuration file uses the
+same keys with `source.` prepended. Defaults, ranges and all advanced fields
+are listed in the [configuration reference](../../core/docs/configuration-reference.md#rtl-sdr-live-source).
+
+Install `rtl_tcp` and the receiver's USB drivers separately. `server.mode=external`
+connects to a running local or remote server. `server.mode=auto` can reuse or
+launch a local loopback server; set `server.executable` when it is outside
+`PATH`. Server fields, endpoint and sample rate require reconnecting. Frequency,
+gain mode/gain, ppm, digital AGC and bias tee can be applied while connected.
+The source stops only server processes it launched itself.
+
+Inspector software decimation uses the configured RTL-SDR output rate, and its
+CF32/CS16 recorder captures IQ after that software decimation. FMComms2's
+`recording.*`, FIR, FPGA-decimation and PlutoPlus test controls do not apply.
+`rtl_tcp` supplies no command readback, device timestamps or sample-loss counter;
+requested tuning values and a clear overflow indicator cannot establish hardware
+configuration or stream continuity. See the [source guide](../../source_rtlsdr/README.md)
+for process setup, monitoring and tuner/bias-tee limitations.
 
 ## PlutoPlus test mode
 

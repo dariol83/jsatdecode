@@ -4,7 +4,7 @@ JSatDecode is a Java-based framework for the capture, decoding, and data distrib
 
 ## Capabilities
 
-JSatDecode provides deterministic file acquisition, live hardware source support, decoder management, ZMQ-based distribution, and optional spectrum and constellation monitoring. JSatInspector offers a standalone spectrum analyzer with waterfall display and IQ recording for PlutoPlus devices, supporting both CF32 and CS16 formats.
+JSatDecode provides deterministic file acquisition, live hardware source support, decoder management, ZMQ-based distribution, and optional spectrum and constellation monitoring. JSatInspector offers a standalone spectrum analyzer with waterfall display and IQ recording for PlutoPlus devices, RTL-SDR receivers through `rtl_tcp`, and file sources, supporting both CF32 and CS16 recording formats.
 
 ## Screenshots
 
@@ -32,7 +32,7 @@ mvn -pl core -am verify
 mvn -pl inspector -am verify
 ```
 
-The ten Java artifacts are explicit Java Platform Module System (JPMS) modules.
+The eleven Java artifacts are explicit Java Platform Module System (JPMS) modules.
 See [Java modules](core/docs/java-modules.md) for their names, exported APIs,
 service-provider registration and module-path commands.
 
@@ -60,6 +60,9 @@ bin/jsatdecoder.bat --config myconfig.properties
 
 # Run with file source and headless mode
 bin/jsatdecoder.bat --config examples/decoder_hinode/hinode-wav.properties --set source.file=C:/recordings/Hinode_90secs.wav --headless
+
+# Acquire RTL-SDR IQ through a separately installed rtl_tcp server
+bin/jsatdecoder.bat --config examples/core/rtlsdr-dummy.properties --headless
 ```
 
 ### Launch JSatInspector
@@ -77,7 +80,8 @@ bin/jsatinspector.bat --help
 - [JSatInspector](inspector/README.md) - Independent source inspection and IQ recording application
 - [Application deployments](deployment/README.md) - Separate JSatDecode and JSatInspector archives
 - [Migration verification](regression/step-9-final-migration.md) - Final regression results and coverage
-- [File sources](source_file/README.md) and [FMComms2 source](source_fmcomms2/README.md) - Independent acquisition providers
+- [RTL-SDR integration verification](regression/rtlsdr-integration.md) - Reactor, source, Inspector and deployment checks
+- [File sources](source_file/README.md), [FMComms2 source](source_fmcomms2/README.md) and [RTL-SDR source](source_rtlsdr/README.md) - Independent acquisition providers
 - [ZMQ distribution](distribution_zmq/README.md) and [JTDP distribution](distribution_jtdp/README.md) - Independent output providers
 - [Configuration reference](core/docs/configuration-reference.md) - All source and distribution keys, defaults and ranges, including recording frequency offset
 - [Core Documentation](core/README.md) - Source, runtime, distribution, and monitoring configuration

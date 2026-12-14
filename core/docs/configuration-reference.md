@@ -13,6 +13,7 @@ metadata; `source.start_offset` selects a position in the recording, in samples.
 
 [File sources](#file-sources-wav-cf32-cs16) |
 [FMComms2](#fmcomms2-live-source) |
+[RTL-SDR](#rtl-sdr-live-source) |
 [IQ recording](#fmcomms2-iq-recording) |
 [Synthetic outputs](#synthetic-outputs) |
 [ZMQ frames](#zmq-frame-output) |
@@ -138,6 +139,83 @@ Retain the same frequency offset when replaying the recording.
 
 Supplied recording settings are validated even when recording is disabled.
 Details and naming: [IQ recording](iq-recording.md).
+
+## RTL-SDR live source
+
+Select `source.type=rtlsdr` to acquire from an RTL2832U-compatible receiver
+through a local or remote `rtl_tcp` server. Both application deployments include
+the Java provider. Install `rtl_tcp` and its USB drivers separately on the
+computer attached to the receiver; no executable, driver or native library is
+bundled. Source factories reject unknown settings.
+
+| Key | Default | Purpose / allowed values |
+| --- | --- | --- |
+| `source.type` | Required | `rtlsdr`. |
+| `source.host` | `127.0.0.1` | Nonblank server hostname or IP address. |
+| `source.port` | `1234` | Integer TCP port, `1..65535`. |
+| `source.frequency` | `100000000` | Requested integer tuner frequency, `1..4294967295` Hz; actual tuner limits can be narrower. |
+| `source.output_frequency_offset` | `0` | Signed Hz translation before decoder DSP; fractional values allowed. Consumed by the runtime, without retuning the receiver. |
+| `source.sample_rate` | `2048000` | Integer complex samples/s, `225000..3200000`; supported rates depend on the receiver/driver. Fixed for one session. |
+| `source.gain_mode` | `auto` | `auto` or `manual` tuner gain. |
+| `source.gain_db` | `25.0` | Manual tuner gain, `-50..100` dB; sent in 0.1 dB steps and quantized by the hardware. Applied only in manual mode. |
+| `source.ppm` | `0` | Integer frequency correction, `-1000..1000` ppm. |
+| `source.rtl_agc` | `false` | RTL2832U digital AGC, independent of tuner gain mode. |
+| `source.bias_tee` | `unchanged` | `unchanged`, `on` or `off`; on/off requires a compatible switchable device/server. Nooelec SMArTee models have always-on hardware bias power. |
+| `source.block_samples` | `8192` | Integer complex samples per delivered block, `1..262144`. |
+| `source.pool_bytes` | `67108864` | Integer IQ lease-pool budget, `8..1073741824` bytes; must fit at least one block rounded up to a power of two, at 8 bytes per complex sample. |
+| `source.connect_timeout_ms` | `5000` | Integer TCP connection timeout, `1..120000` ms. |
+| `source.read_timeout_ms` | `5000` | Integer socket read timeout, `1..120000` ms. |
+
+Only `frequency`, `gain_mode`, `gain_db`, `ppm`, `rtl_agc` and `bias_tee`
+support live source updates. Other source settings require reconnecting.
+Inspector shows these as unprefixed provider fields and offers **Apply source
+changes** for live settings; its software decimation and CF32/CS16 recording
+also work with RTL-SDR. The `source.recording.*` settings above belong only to
+FMComms2; use Inspector for RTL-SDR IQ recording.
+
+The protocol supplies CU8 I/Q pairs, converted to interleaved float32 using
+`(unsigned - 127.5) / 127.5`. Commands have no acknowledgement or hardware
+readback, so displayed settings are requested values. Timestamps are anchored
+to the host clock; the stream has no device timestamps or sample-loss counter.
+Unexpected disconnects, malformed handshakes, truncated blocks and read timeouts
+fail acquisition. The protocol has no authentication or encryption; protect
+remote access with a trusted network or tunnel.
+
+### Managed rtl_tcp server
+
+| Key | Default | Purpose / allowed values |
+| --- | --- | --- |
+| `source.server.mode` | `external` | `external`: connect to an existing server. `auto`: reuse a listening server, or launch a local child when the connection is refused. |
+| `source.server.executable` | Windows: `rtl_tcp.exe`; otherwise: `rtl_tcp` | Nonblank executable path or name resolved through `PATH`. Supply paths without surrounding quotes. |
+| `source.server.arguments` | `-a {host} -p {port} -d 0` | Complete argument list, with single/double quotes for arguments containing spaces. Supports `{host}`, `{port}`, `{frequency}` and `{sample_rate}`. |
+| `source.server.working_directory` | Unset | Optional child working directory; relative paths resolve against the Java process working directory. |
+| `source.server.log_file` | Unset | Optional append file for merged child stdout/stderr; otherwise discarded. |
+| `source.server.startup_timeout_ms` | `10000` | Integer deadline for a new server to listen and supply its `RTL0` handshake, `100..120000` ms. |
+| `source.server.shutdown_timeout_ms` | `2000` | Integer termination grace period before forced child shutdown, `0..30000` ms. |
+
+All `server.*` fields require reconnecting. Auto mode launches only for a
+loopback host after a refused connection; an accepted connection with a bad
+handshake fails without launching another server. Only a child launched by the
+source is terminated on stop or failure. Existing servers remain externally
+owned. Argument parsing uses no shell, and custom arguments must bind the same
+host and port as the client.
+
+For example, after starting `rtl_tcp -a 127.0.0.1 -p 1234 -d 0`:
+
+```properties
+source.type=rtlsdr
+source.host=127.0.0.1
+source.port=1234
+source.frequency=100000000
+source.sample_rate=2048000
+decoder.type=dummy
+```
+
+For automatic local startup, additionally set `source.server.mode=auto` and,
+when necessary, `source.server.executable=C:/RTL-SDR/rtl_tcp.exe` (Windows) or
+`/usr/bin/rtl_tcp` (Linux). See the [complete source guide](../../source_rtlsdr/README.md)
+for OS-specific setup and hardware limits, and the
+[runnable example](../examples/rtlsdr-dummy.properties).
 
 ## Synthetic outputs
 

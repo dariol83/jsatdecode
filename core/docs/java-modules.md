@@ -11,6 +11,7 @@ directory and artifact names differ from JPMS names:
 | `api` | `jsatdecode-api` | `eu.dariolucia.jsatdecode.api` |
 | `source_file` | `jsatdecode-source-file` | `eu.dariolucia.jsatdecode.source.file` |
 | `source_fmcomms2` | `jsatdecode-source-fmcomms2` | `eu.dariolucia.jsatdecode.source.fmcomms2` |
+| `source_rtlsdr` | `jsatdecode-source-rtlsdr` | `eu.dariolucia.jsatdecode.source.rtlsdr` |
 | `distribution_zmq` | `jsatdecode-distribution-zmq` | `eu.dariolucia.jsatdecode.distribution.zmq` |
 | `distribution_jtdp` | `jsatdecode-distribution-jtdp` | `eu.dariolucia.jsatdecode.distribution.jtdp` |
 | `core` | `jsatdecode-core` | `eu.dariolucia.jsatdecode.core` |
@@ -19,7 +20,7 @@ directory and artifact names differ from JPMS names:
 | `decoder_elektrol_ggak` | `decoder-elektrol-ggak` | `eu.dariolucia.jsatdecode.decoder.elektrol.ggak` |
 | `decoder_hinode` | `decoder-hinode` | `eu.dariolucia.jsatdecode.decoder.hinode` |
 
-The group ID for all ten artifacts is `eu.dariolucia.jsatdecode`.
+The group ID for all eleven artifacts is `eu.dariolucia.jsatdecode`.
 
 ## Dependencies and exported packages
 
@@ -28,6 +29,7 @@ The group ID for all ten artifacts is `eu.dariolucia.jsatdecode`.
 | API | None |
 | File sources | `requires transitive eu.dariolucia.jsatdecode.api` |
 | FMComms2 source | `requires transitive eu.dariolucia.jsatdecode.api`, `requires java.xml` |
+| RTL-SDR source | `requires transitive eu.dariolucia.jsatdecode.api` |
 | ZMQ distribution | `requires transitive eu.dariolucia.jsatdecode.api`, `requires org.zeromq.jeromq` |
 | JTDP distribution | `requires transitive eu.dariolucia.jsatdecode.api` |
 | Core | `requires transitive eu.dariolucia.jsatdecode.api`, `requires transitive java.desktop` |
@@ -59,6 +61,7 @@ All package names below have the prefix `eu.dariolucia.jsatdecode`:
 | API | `api.application`, `api.config`, `api.decoder`, `api.distribution`, `api.frame`, `api.lifecycle`, `api.monitoring`, `api.source`, `api.taps`; `core.buffers`, `core.monitoring`; `dsp.fft`; `util` |
 | File sources | `source.file`, `source.cf32`, `source.cs16`, `source.wav` |
 | FMComms2 source | `source.fmcomms2` |
+| RTL-SDR source | `source.rtlsdr` |
 | ZMQ distribution | `distribution.zmq`, `distribution.zmq.client` |
 | JTDP distribution | `distribution.tcp`, `distribution.tcp.client`, `distribution.tcp.codec`, `distribution.tcp.server` |
 | Core | `core.config`, `core.registry`, `core.runtime`; `ui`, `ui.swing` |
@@ -115,15 +118,15 @@ The harnesses use the classpath for existing functional tests; the packaged
 application checks exercise the module path. Desktop interaction and external
 recording checks remain opt-in as described in the component documentation.
 
-Publication remains controlled by the `release` profile for `api`, both source
-and distribution modules, `core`, `inspector` and `decoder_base`. Their ordinary published JARs include the
+Publication remains controlled by the `release` profile for `api`, all three source
+modules, both distribution modules, `core`, `inspector` and `decoder_base`. Their ordinary published JARs include the
 module descriptors.
 
 ## Run on the module path
 
 The [application deployments](../../deployment/README.md) collect selected
-modules and their runtime dependencies in `lib/`. JSatDecode includes nine
-project modules; JSatInspector includes API, core, Inspector and the two source
+modules and their runtime dependencies in `lib/`. JSatDecode includes ten
+project modules; JSatInspector includes API, core, Inspector and the three source
 modules, with no mission decoder or distribution providers. After extracting
 the corresponding archive, its launcher runs one of these commands:
 
@@ -165,6 +168,7 @@ configuration normalizer and application-launcher services. Inspector declares
 | --- | --- | --- |
 | `source.SampleSourceFactory` | File sources | `wav`, `cf32`, `cs16` |
 | `source.SampleSourceFactory` | FMComms2 source | `fmcomms2` |
+| `source.SampleSourceFactory` | RTL-SDR source | `rtlsdr` |
 | `application.ApplicationLauncher` | Inspector | `inspector` |
 | `decoder.DecoderFactory` | Core | `dummy` |
 | `distribution.FrameDistributorFactory` | Core | `synthetic` |

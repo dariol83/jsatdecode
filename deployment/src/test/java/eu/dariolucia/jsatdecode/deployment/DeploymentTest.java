@@ -1,5 +1,8 @@
 package eu.dariolucia.jsatdecode.deployment;
 
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
+
 import java.io.IOException;
 import java.lang.module.ModuleDescriptor;
 import java.lang.module.ModuleFinder;
@@ -26,28 +29,30 @@ public final class DeploymentTest {
     private static final String DECODER_BASE_MODULE = "eu.dariolucia.jsatdecode.decoder.base";
     private static final String FILE_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.file";
     private static final String RADIO_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.fmcomms2";
+    private static final String RTLSDR_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.rtlsdr";
     private static final String ZMQ_MODULE = "eu.dariolucia.jsatdecode.distribution.zmq";
     private static final String JTDP_MODULE = "eu.dariolucia.jsatdecode.distribution.jtdp";
     private static final Set<String> DECODER_MODULES = Set.of(API_MODULE, CORE_MODULE,
             DECODER_BASE_MODULE, "eu.dariolucia.jsatdecode.decoder.elektrol.ggak",
-            "eu.dariolucia.jsatdecode.decoder.hinode", FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE,
+            "eu.dariolucia.jsatdecode.decoder.hinode", FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE,
             ZMQ_MODULE, JTDP_MODULE);
     private static final Set<String> DECODERS = Set.of("dummy", "elektrol_ggak", "hinode_s_tlm");
     private static final Set<String> INSPECTOR_MODULES = Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE,
-            FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE);
+            FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE);
 
-    private DeploymentTest() { }
-
-    /** @param args decoder and Inspector ZIP paths; '-' denotes an unselected deployment */
-    public static void main(String[] args) throws Exception {
-        check(args.length == 2 && !(args[0].equals("-") && args[1].equals("-")), "Expected at least one selected deployment");
-        if (!args[0].equals("-")) checkDecoderDeployment(Path.of(args[0]).toAbsolutePath());
-        if (!args[1].equals("-")) checkInspectorDeployment(Path.of(args[1]).toAbsolutePath());
+    /** Exercises each selected archive's module graph, providers and launchers in isolated processes. */
+    @Test
+    void selectedDeployments(@TempDir Path temporaryDirectory) throws Exception {
+        String decoder = System.getProperty("jsatdecode.archive", "-");
+        String inspector = System.getProperty("jsatinspector.archive", "-");
+        check(!(decoder.equals("-") && inspector.equals("-")), "Expected at least one selected deployment");
+        if (!decoder.equals("-")) checkDecoderDeployment(Path.of(decoder).toAbsolutePath(), temporaryDirectory);
+        if (!inspector.equals("-")) checkInspectorDeployment(Path.of(inspector).toAbsolutePath(), temporaryDirectory);
         System.out.println("Deployment checks passed: independent archives, explicit modules, providers, launcher arguments and exit codes.");
     }
 
-    private static PackageContents checkArchive(Path archive, String application, Set<String> expectedModules) throws Exception {
-        Path smokeDirectory = Files.createDirectories(archive.getParent().resolve("deployment-smoke-test"));
+    private static PackageContents checkArchive(Path archive, String application, Set<String> expectedModules,
+                                                Path smokeDirectory) throws Exception {
         Path extracted = Files.createTempDirectory(smokeDirectory, application + " package with spaces ");
         Path home = extract(archive, extracted);
         check(home.getFileName().toString().equals(archive.getFileName().toString().replaceFirst("\\.zip$", "")),
@@ -71,6 +76,10 @@ public final class DeploymentTest {
         check(!Files.exists(home.resolve("icons").resolve(otherIcon)), "Unrelated application icon was packaged");
         check(Files.isRegularFile(home.resolve("LICENSE")), "Missing license");
         check(Files.isRegularFile(home.resolve("docs/README.md")), "Missing documentation index");
+        check(Files.isRegularFile(home.resolve("docs/source_rtlsdr/README.md")), "Missing RTL-SDR source guide");
+        String configurationReference = Files.readString(home.resolve("docs/core/docs/configuration-reference.md"));
+        check(configurationReference.contains("source.type=rtlsdr") && configurationReference.contains("source.server.mode"),
+                "Missing RTL-SDR configuration reference");
         checkModuleDescriptors(lib, expectedModules);
         Path working = Files.createDirectories(extracted.resolve("caller working directory"));
         String rootModule = application.equals("jsatdecoder") ? CORE_MODULE : INSPECTOR_MODULE;
@@ -80,18 +89,19 @@ public final class DeploymentTest {
         return new PackageContents(home, lib, working, jars);
     }
 
-    private static void checkDecoderDeployment(Path archive) throws Exception {
-        PackageContents contents = checkArchive(archive, "jsatdecoder", DECODER_MODULES);
+    private static void checkDecoderDeployment(Path archive, Path temporaryDirectory) throws Exception {
+        PackageContents contents = checkArchive(archive, "jsatdecoder", DECODER_MODULES, temporaryDirectory);
         Path lib = contents.lib(), working = contents.working();
         Set<String> jars = contents.jars();
         for (String artifact : List.of("jsatdecode-api", "jsatdecode-core", "jsatdecode-source-file",
-                "jsatdecode-source-fmcomms2", "jsatdecode-distribution-zmq", "jsatdecode-distribution-jtdp",
+                "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr", "jsatdecode-distribution-zmq", "jsatdecode-distribution-jtdp",
                 "decoder-base", "decoder-elektrol-ggak", "decoder-hinode",
                 "jeromq", "jradio", "JTransforms",
                 "JLargeArrays", "commons-math3", "ascii85", "jnacl", "metrics-core", "slf4j-api", "ssdv4j")) {
             check(jars.stream().anyMatch(name -> name.startsWith(artifact + "-") && name.endsWith(".jar")),
                     "Decoder deployment is missing " + artifact);
         }
+        check(Files.isRegularFile(contents.home().resolve("examples/core/rtlsdr-dummy.properties")), "Missing RTL-SDR example");
         smokeIndependentConsumers(lib, working);
         smokeIndependentSources(lib, working);
         smokeIndependentDistributors(lib, working);
@@ -112,9 +122,9 @@ public final class DeploymentTest {
         smokeLaunchers(contents, true);
     }
 
-    private static void checkInspectorDeployment(Path archive) throws Exception {
-        PackageContents contents = checkArchive(archive, "jsatinspector", INSPECTOR_MODULES);
-        check(contents.jars().size() == 5, "Inspector must contain only API, core, Inspector and source providers: " + contents.jars());
+    private static void checkInspectorDeployment(Path archive, Path temporaryDirectory) throws Exception {
+        PackageContents contents = checkArchive(archive, "jsatinspector", INSPECTOR_MODULES, temporaryDirectory);
+        check(contents.jars().size() == 6, "Inspector must contain only API, core, Inspector and source providers: " + contents.jars());
         smokeIndependentSources(contents.lib(), contents.working());
         smokeIndependentInspector(contents.lib(), contents.working());
         smokeLaunchers(contents, false);
@@ -135,6 +145,7 @@ public final class DeploymentTest {
         checkProjectRequirements(finder, CORE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, FILE_SOURCE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, RADIO_SOURCE_MODULE, Set.of(API_MODULE));
+        checkProjectRequirements(finder, RTLSDR_SOURCE_MODULE, Set.of(API_MODULE));
         if (expectedModules.contains(DECODER_BASE_MODULE)) {
             checkProjectRequirements(finder, DECODER_BASE_MODULE, Set.of(API_MODULE));
             checkProjectRequirements(finder, ZMQ_MODULE, Set.of(API_MODULE));
@@ -154,7 +165,7 @@ public final class DeploymentTest {
     private static void smokeIndependentInspector(Path lib, Path working) throws Exception {
         Path minimal = Files.createDirectories(working.resolve("independent inspector lib"));
         for (String name : List.of("jsatdecode-api", "jsatdecode-core", "jsatdecode-inspector",
-                "jsatdecode-source-file", "jsatdecode-source-fmcomms2")) {
+                "jsatdecode-source-file", "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr")) {
             Path jar = artifact(lib, name);
             Files.copy(jar, minimal.resolve(jar.getFileName()));
         }
@@ -162,7 +173,7 @@ public final class DeploymentTest {
         var configuration = ModuleLayer.boot().configuration().resolveAndBind(finder, ModuleFinder.of(), Set.of(INSPECTOR_MODULE));
         Set<String> modules = configuration.modules().stream().map(module -> module.name())
                 .filter(name -> name.startsWith("eu.dariolucia.jsatdecode.")).collect(Collectors.toSet());
-        check(modules.equals(Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE, FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE)),
+        check(modules.equals(INSPECTOR_MODULES),
                 "Independent Inspector requires unexpected project modules: " + modules);
         var requirements = finder.find(INSPECTOR_MODULE).orElseThrow().descriptor().requires().stream()
                 .map(ModuleDescriptor.Requires::name).filter(name -> name.startsWith("eu.dariolucia.jsatdecode."))
@@ -284,10 +295,10 @@ public final class DeploymentTest {
                 public final class SourceConsumer {
                     public static void main(String[] args) throws Exception {
                         boolean file = args[0].equals("file"), named = args[1].equals("named");
-                        String module = "eu.dariolucia.jsatdecode.source." + (file ? "file" : "fmcomms2");
+                        String module = "eu.dariolucia.jsatdecode.source." + args[0];
                         var factories = ServiceLoader.load(SampleSourceFactory.class).stream().map(ServiceLoader.Provider::get)
                                 .collect(Collectors.toMap(f -> f.descriptor().id(), f -> f));
-                        check(factories.keySet().equals(file ? Set.of("wav", "cf32", "cs16") : Set.of("fmcomms2")),
+                        check(factories.keySet().equals(file ? Set.of("wav", "cf32", "cs16") : Set.of(args[0])),
                                 "Unexpected independently discovered sources: " + factories.keySet());
                         if (named) {
                             Set<String> modules = ModuleLayer.boot().modules().stream().map(Module::getName)
@@ -301,16 +312,21 @@ public final class DeploymentTest {
                         }
                         if (file) for (String id : Set.of("wav", "cf32", "cs16")) replay(factories.get(id), id);
                         else {
-                            var factory = factories.get("fmcomms2");
+                            var factory = factories.get(args[0]);
                             try (var receiver = factory.create(new Configuration(Map.of()))) {
                                 check(receiver instanceof ManagedSampleSource, "Missing managed source capability");
+                                check(receiver instanceof RuntimeConfigurableSampleSource, "Missing runtime configuration capability");
+                                check(receiver instanceof LeasedSampleSource, "Missing leased sample capability");
                             }
-                            check(factory instanceof DiagnosticSampleSourceFactory, "Missing diagnostic factory capability");
-                            var capture = ((DiagnosticSampleSourceFactory) factory).createDiagnostic(
-                                    new Configuration(Map.of()), 2, (utc, elapsed, count) -> {});
-                            try (var receiver = capture.source()) {
-                                check(capture.diagnostics().capacity() == 2 && capture.diagnostics().capturedReadCount() == 0,
-                                        "Invalid diagnostic log");
+                            check(!factory.configurationProperties().isEmpty(), "Missing source configuration metadata");
+                            if (args[0].equals("fmcomms2")) {
+                                check(factory instanceof DiagnosticSampleSourceFactory, "Missing diagnostic factory capability");
+                                var capture = ((DiagnosticSampleSourceFactory) factory).createDiagnostic(
+                                        new Configuration(Map.of()), 2, (utc, elapsed, count) -> {});
+                                try (var receiver = capture.source()) {
+                                    check(capture.diagnostics().capacity() == 2 && capture.diagnostics().capturedReadCount() == 0,
+                                            "Invalid diagnostic log");
+                                }
                             }
                         }
                         System.out.println("Independent " + args[0] + " sources passed on " + args[1]);
@@ -358,9 +374,8 @@ public final class DeploymentTest {
         Result compilation = run(List.of(javaTool("javac"), "--module-path", api.toString(),
                 "-d", classes.toString(), descriptor.toString(), application.toString()), working, false);
         check(compilation.exitCode() == 0, "Independent source consumer did not compile:\n" + compilation.output());
-        for (boolean file : List.of(true, false)) {
-            String label = file ? "file" : "fmcomms2";
-            Path provider = artifact(lib, file ? "jsatdecode-source-file" : "jsatdecode-source-fmcomms2");
+        for (String label : List.of("file", "fmcomms2", "rtlsdr")) {
+            Path provider = artifact(lib, "jsatdecode-source-" + label);
             String path = api + java.io.File.pathSeparator + provider + java.io.File.pathSeparator + classes;
             Result named = run(List.of(javaTool("java"), "--module-path", path, "--module",
                     "jsatdecode.sourceconsumer/consumer.SourceConsumer", label, "named"), working, false);
@@ -606,7 +621,7 @@ public final class DeploymentTest {
                 label + " did not discover decoder " + decoder + ":\n" + decoders.output());
         Result sources = launch(home, working, shell, "jsatdecoder", "--list-sources");
         check(sources.exitCode() == 0, label + " source discovery failed:\n" + sources.output());
-        for (String source : List.of("cf32", "cs16", "wav", "fmcomms2")) {
+        for (String source : List.of("cf32", "cs16", "wav", "fmcomms2", "rtlsdr")) {
             check(sources.output().lines().anyMatch(line -> line.startsWith(source + " - ")),
                     label + " did not discover source " + source);
         }

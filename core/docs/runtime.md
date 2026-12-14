@@ -5,6 +5,20 @@
 Startup configures the selected RF receiver and opens its stream; disconnects,
 protocol errors and timeouts are failures rather than normal EOF/reconnect.
 
+`source.type=rtlsdr` selects RTL-SDR acquisition through a local or remote
+`rtl_tcp` server. Both deployments include the provider. The default endpoint
+is `127.0.0.1:1234`; install the server and USB drivers separately on the
+receiver's computer. `source.server.mode=auto` can reuse or launch a local
+server. See the [RTL-SDR configuration reference](configuration-reference.md#rtl-sdr-live-source)
+and [source guide](../../source_rtlsdr/README.md). From an extracted JSatDecode
+deployment on Windows:
+
+```text
+bin/jsatdecoder.bat --config examples/core/rtlsdr-dummy.properties --set source.frequency=145000000 --headless
+```
+
+On Linux/macOS use `./bin/jsatdecoder.sh` with the same arguments.
+
 For FMComms2, `source.recording.enabled=true` also records received IQ as CF32;
 see [IQ recording](iq-recording.md). ConfigurationLoader defaults
 `application.configuration_name` to the properties-file stem (or `session`);

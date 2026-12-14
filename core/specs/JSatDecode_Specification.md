@@ -14,6 +14,7 @@ The Maven reactor contains these modules:
 | `api` | Public contracts and reusable FFT, monitoring, tap and time utilities |
 | `source_file` | WAV, CF32 and CS16 source providers |
 | `source_fmcomms2` | FMComms2/PlutoPlus source provider |
+| `source_rtlsdr` | RTL-SDR acquisition through rtl_tcp, with optional local server management |
 | `distribution_zmq` | SatDecode ZMQ output and frame recording providers |
 | `distribution_jtdp` | TCP/JTDP output providers and shared listener registry |
 | `core` | Configuration, runtime, outputs, monitoring, Swing observer and shared UI components |
@@ -31,7 +32,7 @@ JSatDecode modules. The shared decoder library depends on API and
 jradio 1.121; mission modules depend on API and the shared library. Core has no
 dependency on mission modules or jradio.
 
-The ten Java JARs contain explicit JPMS descriptors. Core packages the
+The eleven Java JARs contain explicit JPMS descriptors. Core packages the
 `MainLauncher` entry point in `eu.dariolucia.jsatdecode.core`. The standalone
 JSatDecode deployment includes API, core, source/distribution providers, shared
 decoder support, the two mission modules and their runtime dependencies.
@@ -86,7 +87,7 @@ Factories validate settings and return configured components without starting
 workers. Embedders can also supply explicit providers and configured components
 to `JSatDecodeRuntime`.
 
-The source IDs are `wav`, `cf32`, `cs16` and `fmcomms2`, supplied by the two
+The source IDs are `wav`, `cf32`, `cs16`, `fmcomms2` and `rtlsdr`, supplied by the three
 independent source modules. Core provides the
 integration decoder `dummy`. Mission providers are supplied by the independent
 decoder modules. Frame-output IDs are `synthetic`, `zmq` and `frame-file`;
@@ -236,6 +237,16 @@ cadence independent of replay speed; lock polling follows runtime monitoring.
 | `cs16` | Headerless little-endian signed 16-bit interleaved IQ, converted to float samples |
 | `wav` | RIFF/RF64 stereo IEEE float32 IQ with header sample rate |
 | `fmcomms2` | FMComms2/PlutoPlus IIOD TCP acquisition using Java sockets |
+| `rtlsdr` | RTL2832U-compatible receivers exposed by a local or remote rtl_tcp server |
+
+The `rtlsdr` provider converts CU8 I/Q to float32, supports leased delivery and
+live frequency, gain, ppm, digital-AGC and bias-tee updates. External-server mode
+is the default; optional auto mode reuses a server or launches a separately
+installed local executable after a refused loopback connection. Only owned
+children are terminated on stop/failure. Commands have no acknowledgement or
+readback, and the stream supplies neither hardware timestamps nor sample-loss
+counts. See the [configuration reference](../docs/configuration-reference.md#rtl-sdr-live-source)
+and [RTL-SDR guide](../../source_rtlsdr/README.md).
 
 File sources share bounded block delivery, selected ranges, optional repeat and
 optional real-time pacing. Range offsets and lengths count complex samples;
