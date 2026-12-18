@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>eu.dariolucia.jsatdecode</groupId>
     <artifactId>jsatdecode-source-integration-tests</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <packaging>pom</packaging>
     <name>JSatDecode provider integration tests</name>
     <properties>

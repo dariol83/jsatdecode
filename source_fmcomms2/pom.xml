@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>eu.dariolucia.jsatdecode</groupId>
     <artifactId>jsatdecode-source-fmcomms2</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.1.0</version>
     <name>JSatDecode FMComms2 source</name>
     <description>FMComms2 and PlutoPlus sample-source provider</description>
     <url>https://www.github.com/dariol83/jsatdecode</url>
