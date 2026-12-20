@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>eu.dariolucia.jsatdecode</groupId>
     <artifactId>jsatdecode-source-file</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <name>JSatDecode file sources</name>
     <description>WAV, CF32 and CS16 sample-source providers</description>
     <url>https://www.github.com/dariol83/jsatdecode</url>

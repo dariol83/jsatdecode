@@ -4,7 +4,7 @@
     <modelVersion>4.0.0</modelVersion>
     <groupId>eu.dariolucia.jsatdecode</groupId>
     <artifactId>jsatdecode-distribution-zmq</artifactId>
-    <version>0.1.0-SNAPSHOT</version>
+    <version>0.2.0-SNAPSHOT</version>
     <name>JSatDecode ZMQ distribution</name>
     <description>SatDecode ZMQ distribution, client and frame recording</description>
     <url>https://www.github.com/dariol83/jsatdecode</url>
