@@ -15,6 +15,7 @@
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-file</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-fmcomms2</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-rtlsdr</include>
+            <include>eu.dariolucia.jsatdecode:jsatdecode-source-hackrf</include>
         </includes>
     </dependencySet></dependencySets>
     <fileSets>
@@ -39,10 +40,10 @@
             <includes>
                 <include>README.md</include><include>deployment/README.md</include>
                 <include>api/README.md</include><include>source_file/README.md</include><include>source_fmcomms2/README.md</include>
-                <include>source_rtlsdr/README.md</include>
+                <include>source_rtlsdr/README.md</include><include>source_hackrf/README.md</include>
                 <include>distribution_zmq/README.md</include><include>distribution_jtdp/README.md</include>
                 <include>core/README.md</include><include>core/docs/**</include>
-                <include>core/examples/rtlsdr-dummy.properties</include>
+                <include>core/examples/rtlsdr-dummy.properties</include><include>core/examples/hackrf-dummy.properties</include>
                 <include>inspector/README.md</include><include>inspector/docs/**</include>
                 <include>decoder_*/README.md</include><include>decoder_*/docs/**</include><include>decoder_*/examples/**</include>
                 <include>regression/*.md</include>

@@ -30,15 +30,16 @@ public final class DeploymentTest {
     private static final String FILE_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.file";
     private static final String RADIO_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.fmcomms2";
     private static final String RTLSDR_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.rtlsdr";
+    private static final String HACKRF_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.hackrf";
     private static final String ZMQ_MODULE = "eu.dariolucia.jsatdecode.distribution.zmq";
     private static final String JTDP_MODULE = "eu.dariolucia.jsatdecode.distribution.jtdp";
     private static final Set<String> DECODER_MODULES = Set.of(API_MODULE, CORE_MODULE,
             DECODER_BASE_MODULE, "eu.dariolucia.jsatdecode.decoder.elektrol.ggak",
-            "eu.dariolucia.jsatdecode.decoder.hinode", FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE,
+            "eu.dariolucia.jsatdecode.decoder.hinode", FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE, HACKRF_SOURCE_MODULE,
             ZMQ_MODULE, JTDP_MODULE);
     private static final Set<String> DECODERS = Set.of("dummy", "elektrol_ggak", "hinode_s_tlm");
     private static final Set<String> INSPECTOR_MODULES = Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE,
-            FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE);
+            FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE, HACKRF_SOURCE_MODULE);
 
     /** Exercises each selected archive's module graph, providers and launchers in isolated processes. */
     @Test
@@ -77,9 +78,11 @@ public final class DeploymentTest {
         check(Files.isRegularFile(home.resolve("LICENSE")), "Missing license");
         check(Files.isRegularFile(home.resolve("docs/README.md")), "Missing documentation index");
         check(Files.isRegularFile(home.resolve("docs/source_rtlsdr/README.md")), "Missing RTL-SDR source guide");
+        check(Files.isRegularFile(home.resolve("docs/source_hackrf/README.md")), "Missing HackRF source guide");
         String configurationReference = Files.readString(home.resolve("docs/core/docs/configuration-reference.md"));
         check(configurationReference.contains("source.type=rtlsdr") && configurationReference.contains("source.server.mode"),
                 "Missing RTL-SDR configuration reference");
+        check(configurationReference.contains("source.type=hackrf"), "Missing HackRF configuration reference");
         checkModuleDescriptors(lib, expectedModules);
         Path working = Files.createDirectories(extracted.resolve("caller working directory"));
         String rootModule = application.equals("jsatdecoder") ? CORE_MODULE : INSPECTOR_MODULE;
@@ -94,7 +97,7 @@ public final class DeploymentTest {
         Path lib = contents.lib(), working = contents.working();
         Set<String> jars = contents.jars();
         for (String artifact : List.of("jsatdecode-api", "jsatdecode-core", "jsatdecode-source-file",
-                "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr", "jsatdecode-distribution-zmq", "jsatdecode-distribution-jtdp",
+                "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr", "jsatdecode-source-hackrf", "jsatdecode-distribution-zmq", "jsatdecode-distribution-jtdp",
                 "decoder-base", "decoder-elektrol-ggak", "decoder-hinode",
                 "jeromq", "jradio", "JTransforms",
                 "JLargeArrays", "commons-math3", "ascii85", "jnacl", "metrics-core", "slf4j-api", "ssdv4j")) {
@@ -102,6 +105,7 @@ public final class DeploymentTest {
                     "Decoder deployment is missing " + artifact);
         }
         check(Files.isRegularFile(contents.home().resolve("examples/core/rtlsdr-dummy.properties")), "Missing RTL-SDR example");
+        check(Files.isRegularFile(contents.home().resolve("examples/core/hackrf-dummy.properties")), "Missing HackRF example");
         smokeIndependentConsumers(lib, working);
         smokeIndependentSources(lib, working);
         smokeIndependentDistributors(lib, working);
@@ -124,7 +128,7 @@ public final class DeploymentTest {
 
     private static void checkInspectorDeployment(Path archive, Path temporaryDirectory) throws Exception {
         PackageContents contents = checkArchive(archive, "jsatinspector", INSPECTOR_MODULES, temporaryDirectory);
-        check(contents.jars().size() == 6, "Inspector must contain only API, core, Inspector and source providers: " + contents.jars());
+        check(contents.jars().size() == 7, "Inspector must contain only API, core, Inspector and source providers: " + contents.jars());
         smokeIndependentSources(contents.lib(), contents.working());
         smokeIndependentInspector(contents.lib(), contents.working());
         smokeLaunchers(contents, false);
@@ -146,6 +150,7 @@ public final class DeploymentTest {
         checkProjectRequirements(finder, FILE_SOURCE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, RADIO_SOURCE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, RTLSDR_SOURCE_MODULE, Set.of(API_MODULE));
+        checkProjectRequirements(finder, HACKRF_SOURCE_MODULE, Set.of(API_MODULE));
         if (expectedModules.contains(DECODER_BASE_MODULE)) {
             checkProjectRequirements(finder, DECODER_BASE_MODULE, Set.of(API_MODULE));
             checkProjectRequirements(finder, ZMQ_MODULE, Set.of(API_MODULE));
@@ -165,7 +170,7 @@ public final class DeploymentTest {
     private static void smokeIndependentInspector(Path lib, Path working) throws Exception {
         Path minimal = Files.createDirectories(working.resolve("independent inspector lib"));
         for (String name : List.of("jsatdecode-api", "jsatdecode-core", "jsatdecode-inspector",
-                "jsatdecode-source-file", "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr")) {
+                "jsatdecode-source-file", "jsatdecode-source-fmcomms2", "jsatdecode-source-rtlsdr", "jsatdecode-source-hackrf")) {
             Path jar = artifact(lib, name);
             Files.copy(jar, minimal.resolve(jar.getFileName()));
         }
@@ -374,7 +379,7 @@ public final class DeploymentTest {
         Result compilation = run(List.of(javaTool("javac"), "--module-path", api.toString(),
                 "-d", classes.toString(), descriptor.toString(), application.toString()), working, false);
         check(compilation.exitCode() == 0, "Independent source consumer did not compile:\n" + compilation.output());
-        for (String label : List.of("file", "fmcomms2", "rtlsdr")) {
+        for (String label : List.of("file", "fmcomms2", "rtlsdr", "hackrf")) {
             Path provider = artifact(lib, "jsatdecode-source-" + label);
             String path = api + java.io.File.pathSeparator + provider + java.io.File.pathSeparator + classes;
             Result named = run(List.of(javaTool("java"), "--module-path", path, "--module",
@@ -621,7 +626,7 @@ public final class DeploymentTest {
                 label + " did not discover decoder " + decoder + ":\n" + decoders.output());
         Result sources = launch(home, working, shell, "jsatdecoder", "--list-sources");
         check(sources.exitCode() == 0, label + " source discovery failed:\n" + sources.output());
-        for (String source : List.of("cf32", "cs16", "wav", "fmcomms2", "rtlsdr")) {
+        for (String source : List.of("cf32", "cs16", "wav", "fmcomms2", "rtlsdr", "hackrf")) {
             check(sources.output().lines().anyMatch(line -> line.startsWith(source + " - ")),
                     label + " did not discover source " + source);
         }

@@ -81,7 +81,7 @@ bin/jsatinspector.bat --help
 - [Application deployments](deployment/README.md) - Separate JSatDecode and JSatInspector archives
 - [Migration verification](regression/step-9-final-migration.md) - Final regression results and coverage
 - [RTL-SDR integration verification](regression/rtlsdr-integration.md) - Reactor, source, Inspector and deployment checks
-- [File sources](source_file/README.md), [FMComms2 source](source_fmcomms2/README.md) and [RTL-SDR source](source_rtlsdr/README.md) - Independent acquisition providers
+- [File sources](source_file/README.md), [FMComms2 source](source_fmcomms2/README.md), [RTL-SDR source](source_rtlsdr/README.md) and [HackRF source](source_hackrf/README.md) - Independent acquisition providers
 - [ZMQ distribution](distribution_zmq/README.md) and [JTDP distribution](distribution_jtdp/README.md) - Independent output providers
 - [Configuration reference](core/docs/configuration-reference.md) - All source and distribution keys, defaults and ranges, including recording frequency offset
 - [Core Documentation](core/README.md) - Source, runtime, distribution, and monitoring configuration

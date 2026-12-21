@@ -66,7 +66,7 @@ public final class RuntimeTest {
     }
     private static void discovery() {
         check(FactoryRegistry.discover(SampleSourceFactory.class,f->f.descriptor().id()).entries().keySet()
-                .equals(Set.of("cf32","cs16","wav","fmcomms2","rtlsdr")),"source discovery");
+                .equals(Set.of("cf32","cs16","wav","fmcomms2","rtlsdr","hackrf")),"source discovery");
         check(FactoryRegistry.discover(DecoderFactory.class,f->f.descriptor().id()).require("dummy") instanceof DummyDecoderFactory,"decoder discovery");
         check(FactoryRegistry.discover(FrameDistributorFactory.class,f->f.descriptor().id()).entries().containsKey("synthetic"),"frame discovery");
         check(FactoryRegistry.discover(MonitoringDistributorFactory.class,f->f.descriptor().id()).entries().containsKey("synthetic"),"monitor discovery");

@@ -31,7 +31,7 @@ class SourceConfigurationTest {
         };
         assertTrue(legacy.configurationProperties().isEmpty());
         var factories = InspectorSources.available();
-        assertTrue(factories.keySet().containsAll(List.of("fmcomms2", "rtlsdr", "cf32", "cs16", "wav")));
+        assertTrue(factories.keySet().containsAll(List.of("fmcomms2", "rtlsdr", "hackrf", "cf32", "cs16", "wav")));
         for (SampleSourceFactory factory : factories.values()) {
             var descriptors = factory.configurationProperties();
             assertEquals(descriptors.size(), descriptors.stream().map(SourcePropertyDescriptor::name).distinct().count());
@@ -94,6 +94,23 @@ class SourceConfigurationTest {
         InspectorPreferences preferences = new InspectorPreferences(directory.resolve("rtlsdr.properties"));
         preferences.save(settings);
         assertEquals(settings, preferences.load());
+    }
+
+    @Test
+    void hackrfConfigurationUsesGenericSourceSupport() throws Exception {
+        var factory = InspectorSources.factory("hackrf");
+        var previous = InspectorSources.configuration(factory, new Configuration(Map.of(
+                "frequency", "1675800000", "lna_gain", "16", "sample_rate", "8000000")));
+        var next = InspectorSources.configuration(factory, new Configuration(Map.of(
+                "frequency", "2256220000", "lna_gain", "24", "sample_rate", "8000000")));
+        assertEquals(Map.of("frequency", 2256220000L, "lna_gain", 24),
+                InspectorSources.runtimeChanges(factory, previous, next).asMap());
+        assertFalse(property("hackrf", "sample_rate").runtimeUpdatable());
+        try (SampleSource source = InspectorSources.receiver("hackrf", previous)) {
+            assertInstanceOf(ManagedSampleSource.class, source);
+            assertInstanceOf(RuntimeConfigurableSampleSource.class, source);
+            assertInstanceOf(LeasedSampleSource.class, source);
+        }
     }
 
     @Test

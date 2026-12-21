@@ -51,6 +51,9 @@
             <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-source-rtlsdr</artifactId><version>${project.version}</version><scope>test</scope>
         </dependency>
         <dependency>
+            <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-source-hackrf</artifactId><version>${project.version}</version><scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-distribution-zmq</artifactId><version>${project.version}</version><scope>test</scope>
         </dependency>
         <dependency>

@@ -14,6 +14,7 @@ metadata; `source.start_offset` selects a position in the recording, in samples.
 [File sources](#file-sources-wav-cf32-cs16) |
 [FMComms2](#fmcomms2-live-source) |
 [RTL-SDR](#rtl-sdr-live-source) |
+[HackRF](#hackrf-live-source) |
 [IQ recording](#fmcomms2-iq-recording) |
 [Synthetic outputs](#synthetic-outputs) |
 [ZMQ frames](#zmq-frame-output) |
@@ -216,6 +217,35 @@ when necessary, `source.server.executable=C:/RTL-SDR/rtl_tcp.exe` (Windows) or
 `/usr/bin/rtl_tcp` (Linux). See the [complete source guide](../../source_rtlsdr/README.md)
 for OS-specific setup and hardware limits, and the
 [runnable example](../examples/rtlsdr-dummy.properties).
+
+## HackRF live source
+
+Select `source.type=hackrf` to receive from HackRF One or Pro using the
+Java 25 Foreign Function & Memory API and locally installed libhackrf/libusb.
+Both deployment archives include the provider but do not bundle native drivers.
+
+| Key | Default | Purpose |
+| --- | --- | --- |
+| `source.type` | Required | `hackrf`. |
+| `source.library` | OS lookup | Absolute libhackrf shared library path if needed. |
+| `source.serial` | First device | Optional HackRF serial. |
+| `source.frequency` | `1675800000` | RF center, 100000–6000000000 Hz (model dependent). |
+| `source.sample_rate` | `8000000` | 2–20 million complex samples/s. |
+| `source.bandwidth` | `0` | Automatic, or 1.75/2.5/3.5/5/5.5/6/7/8/9/10/12/14/15/20 MHz in integer Hz; <= sample rate. |
+| `source.lna_gain` | `16` | IF gain 0–40 dB in 8 dB steps. |
+| `source.vga_gain` | `16` | Baseband gain 0–62 dB in 2 dB steps. |
+| `source.amp_enable` | `false` | RF amplifier. |
+| `source.bias_tee` | `false` | RF-port DC power; enable only if compatible. |
+| `source.block_samples` | `16384` | 256–262144 complex samples/block. |
+| `source.queue_blocks` | `64` | 4–1024 blocks, total raw storage no more than 64 MiB. |
+| `source.pool_bytes` | `67108864` | Pooled float IQ byte budget. |
+| `source.read_timeout_ms` | `5000` | No-data timeout, 500–120000 ms. |
+| `source.output_frequency_offset` | `0` | Runtime frequency translation (does not retune). |
+
+Frequency, LNA/VGA gain, amplifier and bias power are runtime updatable; other
+settings require reopening. Common signed CS8 IQ is converted to CF32 with
+division by 128. See the [complete HackRF guide](../../source_hackrf/README.md)
+and [runnable example](../examples/hackrf-dummy.properties).
 
 ## Synthetic outputs
 

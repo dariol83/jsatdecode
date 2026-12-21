@@ -89,6 +89,11 @@ when necessary. Inspector's editor uses these keys without the `source.` prefix.
 Both archives include the [RTL-SDR guide](../source_rtlsdr/README.md) and
 [configuration reference](../core/docs/configuration-reference.md#rtl-sdr-live-source).
 
+Both archives also include the native [HackRF One/Pro source](../source_hackrf/README.md).
+Install libhackrf and compatible USB drivers separately; the launchers enable
+Java native access for this module. Use `source.type=hackrf` or select HackRF in
+Inspector. Native libraries are not required to list sources or use other providers.
+
 Core's `MainLauncher --inspector` selector remains available when the Inspector
 JAR is installed, including in the Inspector deployment. To install both apps
 in one module path, combine their `lib` contents while keeping a single version

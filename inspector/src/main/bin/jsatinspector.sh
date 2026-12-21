@@ -6,5 +6,5 @@ if [ -n "$JAVA_HOME" ]; then
 else
     JAVA_COMMAND=java
 fi
-exec "$JAVA_COMMAND" --module-path "$APP_HOME/lib" \
+exec "$JAVA_COMMAND" --enable-native-access=eu.dariolucia.jsatdecode.source.hackrf --module-path "$APP_HOME/lib" \
     --module eu.dariolucia.jsatdecode.inspector/eu.dariolucia.jsatdecode.inspector.JSatInspector "$@"
