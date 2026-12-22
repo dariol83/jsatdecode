@@ -62,6 +62,67 @@ factor while disconnected; it stays selected when switching between sources.
 Reconnect to apply a changed factor, so spectrum, waterfall and recordings all
 use the same effective sample rate.
 
+## Signal discovery and channels
+
+Signal discovery is off at startup. Connect a source and use **Start scanner**
+in the sidebar to view spectral candidates and, optionally, their overlays.
+Offsets are relative to the effective input centre in Hz. A candidate is a
+thresholded energy region, not a verified transmitter or modulation. Its
+reported width is a threshold extent, not a calibrated occupied bandwidth;
+coarse regions are particularly sensitive to a busy or coloured spectrum.
+The scanner samples short, separated windows and can miss bursts between them.
+The table's detected/observed window counts describe tracker evidence since
+the candidate appeared; they are not a continuous duty-cycle measurement.
+
+**Scanner settings...** is available while neither scanning nor channel
+sessions are active. It sets an analysis FFT size, input-sample hop, local
+threshold, minimum bin width, persistence, missed-window hold and candidate
+limit independently of the display FFT. A hop smaller than the FFT size
+overlaps windows; smaller hops increase processing load and may increase
+analysis drops. **Use automatic** restores the provider's rate-dependent
+defaults. Explicit settings are saved with the other preferences and reused
+on the next analysis session; the hop is a count of input samples and does not
+automatically change if the source rate changes. A provider that does not
+support explicit settings reports an error instead of ignoring them.
+Optionally enter up to 16 suspect-frequency masks as `lower Hz, upper Hz, label`,
+one per line, using offsets from the effective input centre. For example,
+`-1000, 1000, DC area` marks candidates overlapping that interval as suspect.
+They remain visible and selectable, and the original IQ is not changed. These
+masks remove their bins from the detector's noise reference. If too little
+unmasked reference remains, the status reports unreliable bins or an
+unavailable coarse reference instead of treating them as proof of no signal.
+The optional **Flag high input values** setting counts samples in each observed
+FFT window whose absolute I or Q component reaches the chosen threshold. It is
+off by default. Choose a threshold appropriate to the source scaling; a high
+count is a possible clipping warning only when that level represents full scale.
+Samples between scanner windows are not included.
+
+Select candidate rows or enter a manual offset with **Open channel...**, then
+enter a full usable passband that includes the sidebands of interest. The
+provider checks its filter and frequency-span constraints and reports rejected
+requests. Select one channel row to see its extracted spectrum in the sidebar;
+the plot is relative to that channel centre and its dB values are uncalibrated.
+It waits for a complete window of non-transient samples. The table shows
+relative power and retained samples, not evidence of signal identity or
+continuous source reception. Stopping the scanner leaves opened channels
+running; stopping a selected channel leaves the others running. A source
+update or disconnect stops the analysis session and its channels.
+**Reset selected channel** clears only that channel's filter and retained IQ,
+increments its continuity generation and restarts its transient interval.
+
+**Export selected channel...** explicitly writes the retained channel history
+as little-endian CF32 and creates a `.json` sidecar with rate, relative offset,
+input index, source-derived time, FIR delay and continuity generation. Existing
+files are not overwritten. The history is bounded and may contain startup
+transients identified in the metadata; this export is independent of the main
+IQ recorder. Analysis drops are shown separately from source and recorder
+diagnostics. See [analysis notes](../../analysis/README.md) for current limits.
+If the source delivers blocks larger than 131072 complex samples, lower its
+block size to enable analysis; those blocks are counted as analysis drops.
+Hover over the analysis drop count for busy-lock, full-queue and budget/size
+breakdowns and, when supported, accepted/processed blocks and IQ-ring usage;
+providers that report only a total leave category counts at zero.
+
 ## Radio and sample rates
 
 FMComms2 uses its existing unprefixed source settings: tuning frequency in integer

@@ -9,6 +9,7 @@ import eu.dariolucia.jsatdecode.ui.ApplicationIcon;
 import eu.dariolucia.jsatdecode.ui.swing.SpectrumFrame;
 import eu.dariolucia.jsatdecode.ui.swing.SpectrumPanel;
 import eu.dariolucia.jsatdecode.ui.swing.SpectrumSettings;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory;
 
 import javax.swing.*;
 import javax.swing.border.EmptyBorder;
@@ -34,6 +35,13 @@ final class InspectorWindow extends JFrame {
         void stopRecording();
         void changeFft(InspectorSettings settings);
         default void updateSource(InspectorSettings settings) { }
+        default void startDiscovery() { }
+        default void stopDiscovery() { }
+        default void changeDiscoverySettings(SignalScannerFactory.ScannerSettings settings) { }
+        default void openChannels(List<Double> offsets, double bandwidthHz) { }
+        default void closeChannel(long id) { }
+        default void resetChannel(long id) { }
+        default void exportChannel(long id, Path path) { }
         void close(InspectorSettings settings);
     }
 
@@ -62,6 +70,21 @@ final class InspectorWindow extends JFrame {
     private final JButton testMode = new JButton("Test mode");
     private final JButton advanced = new JButton("Advanced...");
     private final JToggleButton recording = new JToggleButton("Start storage");
+    private final JToggleButton discovery = new JToggleButton("Start scanner");
+    private final JButton discoverySettings = new JButton("Scanner settings...");
+    private final DiscoveryTableModel discoveryModel = new DiscoveryTableModel();
+    private final JTable discoveryTable = new JTable(discoveryModel);
+    private final JCheckBox discoveryOverlay = new JCheckBox("Show candidate overlay", true);
+    private List<SignalScannerFactory.Candidate> discoveryCandidates = List.of();
+    private final JLabel discoveryStatus = new JLabel("Scanner off");
+    private final JButton openChannel = new JButton("Open channel...");
+    private final JButton closeChannel = new JButton("Stop selected channel");
+    private final JButton resetChannel = new JButton("Reset selected channel");
+    private final JButton exportChannel = new JButton("Export selected channel...");
+    private final ChannelTableModel channelModel = new ChannelTableModel();
+    private final JTable channelTable = new JTable(channelModel);
+    private final JLabel channelStatus = new JLabel("No channels");
+    private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
     private final JLabel status = new JLabel("Disconnected");
@@ -69,6 +92,7 @@ final class InspectorWindow extends JFrame {
     private final JPanel sidebarContainer = new JPanel(new BorderLayout());
     private final List<JComponent> fftControls = new ArrayList<>();
     private final SpectrumPanel spectrum;
+    private final SpectrumPanel channelSpectrum;
     private final WaterfallPanel waterfall = new WaterfallPanel();
     private final Timer fftChanges;
     private final JSplitPane horizontalSplit;
@@ -81,6 +105,7 @@ final class InspectorWindow extends JFrame {
     private boolean collecting;
     private boolean testing;
     private boolean sourceUpdating;
+    private boolean scanning, scannerBusy, channelBusy;
     private int sidebarWidth = 325;
     private volatile int columns = 2048;
 
@@ -137,6 +162,10 @@ final class InspectorWindow extends JFrame {
         spectrum = new SpectrumPanel("Spectrum", new SpectrumSettings(initial.fftSize(), initial.window(),
                 initial.fftRate(), initial.fftRate(), 1, initial.minDb(), initial.maxDb(), 4096,
                 initial.centerFrequency()), value -> columns = Math.max(1, Math.min(4096, value)));
+        channelSpectrum = new SpectrumPanel("Selected channel (relative dB/bin)",
+                new SpectrumSettings(1024, WindowFunction.HANN, 4, 4, 1, -160, 20, 4096, Double.NaN), value -> { });
+        channelSpectrum.setPreferredSize(new Dimension(275, 190));
+        channelSpectrum.setToolTipText("Relative to the selected channel centre; levels are not calibrated dBm.");
         ToolTipManager.sharedInstance().registerComponent(spectrum);
         fftChanges = new Timer(180, event -> applyFftChanges());
         fftChanges.setRepeats(false);
@@ -158,6 +187,8 @@ final class InspectorWindow extends JFrame {
         controls.add(waterfallGroup());
         controls.add(Box.createVerticalStrut(5));
         controls.add(storageGroup());
+        controls.add(Box.createVerticalStrut(5));
+        controls.add(discoveryGroup());
         controls.add(Box.createVerticalGlue());
         JScrollPane scroll = new JScrollPane(controls, ScrollPaneConstants.VERTICAL_SCROLLBAR_AS_NEEDED,
                 ScrollPaneConstants.HORIZONTAL_SCROLLBAR_NEVER);
@@ -199,6 +230,31 @@ final class InspectorWindow extends JFrame {
         testMode.addActionListener(event -> testRequested());
         advanced.addActionListener(event -> editAdvanced());
         recording.addActionListener(event -> recordingRequested());
+        discovery.addActionListener(event -> {
+            if (discovery.isSelected()) actions.startDiscovery(); else actions.stopDiscovery();
+        });
+        discoveryOverlay.addActionListener(event -> updateDiscoveryOverlay());
+        discoverySettings.addActionListener(event -> editDiscoverySettings());
+        openChannel.addActionListener(event -> requestChannels());
+        closeChannel.addActionListener(event -> {
+            int row = channelTable.getSelectedRow();
+            if (row >= 0) actions.closeChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)));
+        });
+        resetChannel.addActionListener(event -> {
+            int row = channelTable.getSelectedRow();
+            if (row >= 0) actions.resetChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)));
+        });
+        exportChannel.addActionListener(event -> {
+            int row = channelTable.getSelectedRow();
+            if (row < 0) { inputError(new IllegalArgumentException("Select a channel first")); return; }
+            JFileChooser chooser = new JFileChooser();
+            chooser.setDialogTitle("Export channel IQ as CF32");
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            Path file = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if (!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".cf32"))
+                file = file.resolveSibling(file.getFileName() + ".cf32");
+            actions.exportChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)), file);
+        });
         browse.addActionListener(event -> chooseFolder());
         sourceSelector.addActionListener(event -> sourceChanged());
         decimation.addActionListener(event -> updateEffectiveRate());
@@ -243,7 +299,7 @@ final class InspectorWindow extends JFrame {
                     selected(fftSize), averaging.getSelectedIndex(), integer(waterfallRate), Path.of(folder),
                     (RecordingFormat) storageFormat.getSelectedItem(), !sidebarToggle.isSelected(),
                     getWidth(), getHeight(), selection.equals(legacySelection) ? null : selection,
-                    eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain.values()[averagingDomain.getSelectedIndex()]);
+                    eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain.values()[averagingDomain.getSelectedIndex()], v.scannerSettings());
             lastValidSettings = result;
             return result;
         } finally {
@@ -376,6 +432,214 @@ final class InspectorWindow extends JFrame {
         }
     }
 
+    void setDiscovery(boolean active, boolean busy, String message) {
+        requireEdt();
+        scanning = active; scannerBusy = busy;
+        discovery.setSelected(active);
+        discovery.setText(busy ? "Working..." : active ? "Stop scanner" : "Start scanner");
+        discoveryStatus.setText(message);
+        discoveryStatus.setToolTipText(message);
+        if (!active && !busy) {
+            discoveryModel.setCandidates(List.of());
+            discoveryCandidates = List.of();
+            updateDiscoveryOverlay();
+        }
+        updateEnabled();
+    }
+
+    void displayDiscovery(SignalScannerFactory.Snapshot snapshot, long dropped) {
+        requireEdt();
+        if (!scanning || snapshot == null) return;
+        var selectedIds = new java.util.HashSet<Long>();
+        for (int row : discoveryTable.getSelectedRows())
+            selectedIds.add(discoveryModel.idAt(discoveryTable.convertRowIndexToModel(row)));
+        discoveryModel.setCandidates(snapshot.candidates());
+        discoveryCandidates = snapshot.candidates();
+        updateDiscoveryOverlay();
+        for (long id : selectedIds) {
+            int row = discoveryModel.rowForId(id);
+            if (row >= 0) {
+                int view = discoveryTable.convertRowIndexToView(row);
+                if (view >= 0) discoveryTable.addRowSelectionInterval(view, view);
+            }
+        }
+        String message = "Relative Hz | drops: " + dropped + " | invalid bins: " + snapshot.unreliableBins();
+        if (snapshot.gap()) message += " | gap";
+        if (snapshot.truncatedRegions() > 0) message += " | omitted: " + snapshot.truncatedRegions();
+        if (snapshot.coarseReferenceUnreliable()) message += " | coarse reference unavailable";
+        if (snapshot.inputLevel() != null) message += " | high input: " + snapshot.inputLevel().samplesAtOrAbove()
+                + "/" + snapshot.inputLevel().samplesExamined();
+        discoveryStatus.setText(message);
+        discoveryStatus.setToolTipText(message + (snapshot.inputLevel() == null ? ""
+                : " | |I| or |Q| >= " + snapshot.inputLevel().threshold() + "; possible clipping only if this is the source full scale"));
+    }
+
+    private void updateDiscoveryOverlay() {
+        if (!discoveryOverlay.isSelected()) { spectrum.regions(List.of()); return; }
+        spectrum.regions(discoveryCandidates.stream().filter(candidate -> !candidate.status().equals("LOST"))
+                .map(candidate -> new SpectrumPanel.Region(candidate.lowerOffsetHz(), candidate.upperOffsetHz(),
+                        candidate.centerOffsetHz(), "#" + candidate.id(), candidate.edge()
+                        || candidate.status().equals("STALE") || candidate.method().equals("GLOBAL_COARSE")
+                        || !candidate.suspectMasks().isEmpty()))
+                .toList());
+    }
+
+    void setChannelBusy(boolean busy, String message) {
+        requireEdt();
+        channelBusy = busy;
+        channelStatus.setText(message);
+        channelStatus.setToolTipText(message);
+        updateEnabled();
+    }
+
+    void displayChannels(List<SignalScannerFactory.ChannelStatus> channels) {
+        requireEdt();
+        int selected = channelTable.getSelectedRow();
+        long selectedId = selected < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(selected));
+        channelModel.setChannels(channels);
+        int row = channelModel.rowForId(selectedId);
+        if (row >= 0) {
+            int view = channelTable.convertRowIndexToView(row);
+            if (view >= 0) channelTable.setRowSelectionInterval(view, view);
+        }
+        if (selectedChannelId() < 0) channelSpectrum.apply(null);
+        updateEnabled();
+    }
+
+    long selectedChannelId() {
+        requireEdt();
+        int row = channelTable.getSelectedRow();
+        return row < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(row));
+    }
+
+    void displayChannelSpectrum(SignalScannerFactory.ChannelSpectrum observation) {
+        requireEdt();
+        channelSpectrum.apply(observation != null && observation.channelId() == selectedChannelId()
+                ? ChannelSpectrumView.frame(observation) : null);
+    }
+
+    void setAnalysisDrops(long dropped) {
+        setAnalysisDrops(new SignalScannerFactory.DropCounts(dropped, 0, 0, 0));
+    }
+
+    void setAnalysisDrops(SignalScannerFactory.DropCounts dropped) {
+        setAnalysisDrops(dropped, null);
+    }
+
+    void setAnalysisDrops(SignalScannerFactory.DropCounts dropped, SignalScannerFactory.Load load) {
+        requireEdt();
+        channelDrops.setText("Analysis drops: " + dropped.total());
+        String details = "Busy: " + dropped.busy() + " | Queue: " + dropped.queue()
+                + " | Budget or block size: " + dropped.budgetOrSize();
+        if (load != null) details += " | Accepted/processed: " + load.acceptedBlocks() + "/" + load.processedBlocks()
+                + " | Queued: " + load.queuedBlocks() + " | Buffered/capacity bytes: " + load.bufferedBytes() + "/" + load.capacityBytes();
+        channelDrops.setToolTipText(details);
+    }
+
+    private void requestChannels() {
+        List<Double> offsets = new ArrayList<>();
+        for (int row : discoveryTable.getSelectedRows())
+            offsets.add(discoveryModel.offsetAt(discoveryTable.convertRowIndexToModel(row)));
+        try {
+            if (offsets.isEmpty()) {
+                String offset = JOptionPane.showInputDialog(this, "Channel centre offset from input centre (Hz):", "0");
+                if (offset == null) return;
+                offsets.add(Double.parseDouble(offset.trim()));
+            }
+            String width = JOptionPane.showInputDialog(this, "Full usable channel passband (Hz). Include meaningful sidebands:", "10000");
+            if (width == null) return;
+            double bandwidth = Double.parseDouble(width.trim());
+            if (!Double.isFinite(bandwidth) || bandwidth <= 0 || offsets.stream().anyMatch(value -> !Double.isFinite(value)))
+                throw new IllegalArgumentException("Enter finite channel offsets and a positive passband");
+            actions.openChannels(List.copyOf(offsets), bandwidth);
+        } catch (IllegalArgumentException e) { inputError(e); }
+    }
+
+    private JPanel discoveryGroup() {
+        JPanel panel = group("Signal discovery");
+        discovery.setToolTipText("Start or stop the optional scanner; recording is independent.");
+        discoveryTable.setAutoCreateRowSorter(true);
+        discoveryTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
+        discoveryTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        discoveryTable.setToolTipText("Threshold width is not a calibrated occupied bandwidth; offset is relative to input centre.");
+        JScrollPane table = new JScrollPane(discoveryTable);
+        table.setPreferredSize(new Dimension(275, 130));
+        fullRow(panel, 0, discovery);
+        fullRow(panel, 1, discoveryStatus);
+        fullRow(panel, 2, discoveryOverlay);
+        fullRow(panel, 3, table);
+        channelTable.setAutoCreateRowSorter(true);
+        channelTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        channelTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
+        channelTable.setToolTipText("Relative power is uncalibrated; zero samples means waiting for input.");
+        JScrollPane channels = new JScrollPane(channelTable);
+        channels.setPreferredSize(new Dimension(275, 100));
+        fullRow(panel, 4, openChannel);
+        fullRow(panel, 5, closeChannel);
+        fullRow(panel, 6, resetChannel);
+        fullRow(panel, 7, channelStatus);
+        fullRow(panel, 8, channels);
+        fullRow(panel, 9, exportChannel);
+        fullRow(panel, 10, channelDrops);
+        fullRow(panel, 11, channelSpectrum);
+        fullRow(panel, 12, discoverySettings);
+        return panel;
+    }
+
+    private void editDiscoverySettings() {
+        try {
+            var configured = lastValidSettings.scannerSettings();
+            var initial = configured == null ? SignalScannerFactory.ScannerSettings.defaults(settings().effectiveSampleRate()) : configured;
+            JComboBox<Integer> size = new JComboBox<>(new Integer[]{4096, 8192, 16384, 32768, 65536, 131072});
+            size.setSelectedItem(initial.fftSize());
+            JSpinner hop = integerSpinner(initial.hopSamples(), 4096, 100_000_000, 4096);
+            JSpinner threshold = decimalSpinner(initial.thresholdDb(), 0.1, 100, 1, "0.0");
+            JSpinner minBins = integerSpinner(initial.minBins(), 1, 1024, 1);
+            JSpinner persistence = integerSpinner(initial.persistence(), 1, 100, 1);
+            JSpinner misses = integerSpinner(initial.maxMisses(), 0, 100, 1);
+            JSpinner candidates = integerSpinner(initial.maxCandidates(), 1, 256, 1);
+            JTextArea masks = new JTextArea(ScannerMaskText.format(initial.masks()), 3, 24);
+            masks.setToolTipText("One lower Hz, upper Hz, label per line; offsets are relative to the input centre.");
+            JCheckBox levelEnabled = new JCheckBox("Enabled", initial.inputLevelThreshold() != null);
+            JSpinner inputLevel = decimalSpinner(initial.inputLevelThreshold() == null ? 1 : initial.inputLevelThreshold(),
+                    1e-9, 1e9, 0.1, "0.#########");
+            JPanel editor = new JPanel(new GridLayout(0, 2, 6, 6));
+            scannerField(editor, "FFT samples", size);
+            scannerField(editor, "Hop (input samples)", hop);
+            scannerField(editor, "Threshold above local median (dB)", threshold);
+            scannerField(editor, "Minimum width (bins)", minBins);
+            scannerField(editor, "Persistence (windows)", persistence);
+            scannerField(editor, "Missed windows before loss", misses);
+            scannerField(editor, "Maximum candidates", candidates);
+            JLabel maskLabel = new JLabel("Suspect masks (lower Hz, upper Hz, label)");
+            maskLabel.setLabelFor(masks);
+            editor.add(maskLabel); editor.add(new JScrollPane(masks));
+            scannerField(editor, "Flag high input values", levelEnabled);
+            scannerField(editor, "Input component threshold", inputLevel);
+            Object[] choices = {"Apply", "Use automatic", "Cancel"};
+            int choice = JOptionPane.showOptionDialog(this, editor, "Scanner settings",
+                    JOptionPane.DEFAULT_OPTION, JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
+            if (choice == 2 || choice == JOptionPane.CLOSED_OPTION) return;
+            SignalScannerFactory.ScannerSettings updated = null;
+            if (choice == 0) {
+                commit(hop, "scanner hop"); commit(threshold, "scanner threshold"); commit(minBins, "scanner minimum width");
+                commit(persistence, "scanner persistence"); commit(misses, "scanner misses"); commit(candidates, "scanner candidates");
+                if (levelEnabled.isSelected()) commit(inputLevel, "input level threshold");
+                updated = new SignalScannerFactory.ScannerSettings(selected(size), integer(hop), number(threshold),
+                        integer(minBins), integer(persistence), integer(misses), integer(candidates), ScannerMaskText.parse(masks.getText()),
+                        levelEnabled.isSelected() ? number(inputLevel) : null);
+            }
+            lastValidSettings = lastValidSettings.withScannerSettings(updated);
+            actions.changeDiscoverySettings(updated);
+        } catch (IllegalArgumentException e) { inputError(e); }
+    }
+
+    private static void scannerField(JPanel panel, String text, JComponent field) {
+        JLabel label = new JLabel(text);
+        label.setLabelFor(field);
+        panel.add(label); panel.add(field);
+    }
+
     void setRxBufferState(eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State state) {
         rxBuffer.setState(state);
     }
@@ -465,7 +729,7 @@ final class InspectorWindow extends JFrame {
             saved = new InspectorSettings(v.ipAddress(), v.frequencyHz(), v.bandwidth(), v.sampleRate(),
                     v.decimation(), v.gain(), v.rxBufferSamples(), v.minDb(), v.maxDb(), v.window(), v.fftRate(),
                     v.fftSize(), v.averaging(), v.waterfallRate(), v.storageFolder(), v.storageFormat(),
-                    !sidebarToggle.isSelected(), getWidth(), getHeight(), v.source(), v.averagingDomain());
+                    !sidebarToggle.isSelected(), getWidth(), getHeight(), v.source(), v.averagingDomain(), v.scannerSettings());
         }
         closing = true;
         fftChanges.stop();
@@ -522,6 +786,13 @@ final class InspectorWindow extends JFrame {
                 .anyMatch(SourcePropertyDescriptor::runtimeUpdatable);
         applySource.setEnabled(live && connected && !connectionBusy && !sourceUpdating && !closing && !testing);
         recording.setEnabled(connected && !connectionBusy && !recordingBusy && !closing && !testing);
+        discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing);
+        discoverySettings.setEnabled(!scanning && !scannerBusy && !channelBusy && channelModel.getRowCount() == 0
+                && !connectionBusy && !sourceUpdating && !closing && !testing);
+        openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing);
+        closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
+        resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
+        exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
         boolean folderEnabled = !storing && !recordingBusy && !closing && !testing;
         storageFolder.setEnabled(folderEnabled);
         storageFormat.setEnabled(folderEnabled);

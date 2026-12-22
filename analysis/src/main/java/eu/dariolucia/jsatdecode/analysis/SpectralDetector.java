@@ -1,0 +1,219 @@
+package eu.dariolucia.jsatdecode.analysis;
+
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.FrequencyMask;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Thread-confined detector of contiguous above-local-median spectral regions.
+ * Its results describe spectral energy, not modulation or transmitter identity.
+ */
+public final class SpectralDetector {
+    private final int referenceBins, guardBins, minBins, maxCandidates;
+    private final double ratio;
+    private final List<FrequencyMask> masks;
+
+    /**
+     * Configures a two-sided guarded local-median detector. Reference windows
+     * are clipped at the FFT edges; no frequency wraparound is assumed.
+     * @param referenceBins reference bins on each side, in [4,128]
+     * @param guardBins bins excluded on each side, in [0,128]
+     * @param thresholdDb threshold above median in dB, in (0,100]
+     * @param minBins minimum contiguous threshold extent, in [1,1024]
+     * @param maxCandidates maximum returned regions, in [1,1024]
+     */
+    public SpectralDetector(int referenceBins, int guardBins, double thresholdDb, int minBins, int maxCandidates) {
+        this(referenceBins, guardBins, thresholdDb, minBins, maxCandidates, List.of());
+    }
+
+    /** Creates a detector that excludes user-marked intervals from noise references. */
+    public SpectralDetector(int referenceBins, int guardBins, double thresholdDb, int minBins, int maxCandidates,
+                            List<FrequencyMask> masks) {
+        if (referenceBins < 4 || referenceBins > 128 || guardBins < 0 || guardBins > 128
+                || !Double.isFinite(thresholdDb) || thresholdDb <= 0 || thresholdDb > 100
+                || minBins < 1 || minBins > 1024 || maxCandidates < 1 || maxCandidates > 1024)
+            throw new IllegalArgumentException("Invalid detector parameters");
+        this.referenceBins = referenceBins;
+        this.guardBins = guardBins;
+        this.minBins = minBins;
+        this.maxCandidates = maxCandidates;
+        this.ratio = Math.pow(10, thresholdDb / 10);
+        this.masks = List.copyOf(masks);
+        if (this.masks.size() > 16) throw new IllegalArgumentException("Too many frequency masks");
+    }
+
+    /**
+     * Detects regions in a single linear-power spectrum; no averaging or
+     * persistence is performed. Zero or insufficient reference power is
+     * marked unreliable rather than converted to an infinite signal-to-noise
+     * ratio. A dense spectrum can contaminate the local median. The immutable
+     * list is sorted by excess power and capped by the configured limit.
+     * @param spectrum immutable FFT-shifted periodogram
+     * @return bounded observations and unreliable-bin count
+     */
+    public Detection detect(PowerSpectrum.Result spectrum) {
+        Objects.requireNonNull(spectrum);
+        int size = spectrum.size();
+        double[] reference = new double[referenceBins * 2];
+        double[] excess = new double[size];
+        boolean[] active = new boolean[size];
+        boolean[] excluded = new boolean[size];
+        for (int bin = 0; bin < size; bin++) {
+            double frequency = spectrum.frequencyOffset(bin);
+            for (var mask : masks) if (frequency >= mask.lowerHz() && frequency <= mask.upperHz()) {
+                excluded[bin] = true;
+                break;
+            }
+        }
+        int unreliable = 0;
+        for (int bin = 0; bin < size; bin++) {
+            int count = 0;
+            for (int distance = guardBins + 1; distance <= guardBins + referenceBins; distance++) {
+                if (bin - distance >= 0 && !excluded[bin - distance]) reference[count++] = spectrum.density(bin - distance);
+                if (bin + distance < size && !excluded[bin + distance]) reference[count++] = spectrum.density(bin + distance);
+            }
+            if (count < referenceBins) { unreliable++; continue; }
+            double median = median(reference, count);
+            double value = spectrum.density(bin);
+            if (!(median > 0) || !Double.isFinite(median) || !Double.isFinite(value)) { unreliable++; continue; }
+            if (value > median * ratio) {
+                active[bin] = true;
+                excess[bin] = value - median;
+            }
+        }
+        List<Region> regions = new ArrayList<>();
+        int total = 0;
+        double spacing = spectrum.sampleRate() / size;
+        for (int start = 0; start < size;) {
+            if (!active[start]) { start++; continue; }
+            int end = start;
+            double weight = 0, weightedOffset = 0, peak = -1;
+            int peakBin = start;
+            while (end < size && active[end]) {
+                weight += excess[end];
+                weightedOffset += excess[end] * spectrum.frequencyOffset(end);
+                if (spectrum.density(end) > peak) { peak = spectrum.density(end); peakBin = end; }
+                end++;
+            }
+            if (end - start >= minBins) {
+                total++;
+                Region region = new Region(weightedOffset / weight, spectrum.frequencyOffset(peakBin),
+                        (end - start) * spacing, weight * spacing, start, end - 1,
+                        start == 0 || end == size, Method.LOCAL_MEDIAN);
+                keepStrongest(regions, region, maxCandidates);
+            }
+            start = end;
+        }
+        // A broad signal can occupy its local reference. Compare 16-bin groups
+        // to the full-spectrum median after removing the strongest bin. This
+        // prevents one tone from making an otherwise empty group look broad
+        // without discarding real broadband energy that also contains a peak.
+        double[] globalValues = new double[size];
+        int globalCount = 0;
+        for (int i = 0; i < size; i++) if (!excluded[i]) globalValues[globalCount++] = spectrum.density(i);
+        boolean coarseReferenceUnreliable = globalCount < Math.max(referenceBins, size / 4);
+        double globalMedian = coarseReferenceUnreliable ? Double.NaN : median(globalValues, globalCount);
+        if (!(globalMedian > 0) || !Double.isFinite(globalMedian)) coarseReferenceUnreliable = true;
+        if (Double.isFinite(globalMedian) && globalMedian > 0) {
+            int groups = size / 16;
+            boolean[] elevated = new boolean[groups];
+            for (int group = 0; group < groups; group++) {
+                double sum = 0, maximum = 0;
+                for (int bin = group * 16; bin < group * 16 + 16; bin++) {
+                    double value = spectrum.density(bin);
+                    sum += value;
+                    maximum = Math.max(maximum, value);
+                }
+                elevated[group] = Double.isFinite(sum) && (sum - maximum) / 15 > globalMedian * 4;
+            }
+            for (int group = 0; group < groups;) {
+                if (!elevated[group]) { group++; continue; }
+                int first = group;
+                while (group < groups && elevated[group]) group++;
+                if (group - first < 2) continue;
+                int start = first * 16, end = group * 16, peakBin = start;
+                if (end - start < minBins) continue;
+                double weight = 0, weightedOffset = 0, peak = -1;
+                for (int bin = start; bin < end; bin++) {
+                    double value = spectrum.density(bin), contribution = Math.max(0, value - globalMedian);
+                    weight += contribution;
+                    weightedOffset += contribution * spectrum.frequencyOffset(bin);
+                    if (value > peak) { peak = value; peakBin = bin; }
+                }
+                if (weight > 0 && Double.isFinite(weightedOffset)) {
+                    total++;
+                    keepStrongest(regions, new Region(weightedOffset / weight, spectrum.frequencyOffset(peakBin),
+                            (end - start) * spacing, weight * spacing, start, end - 1,
+                            start == 0 || end == size, Method.GLOBAL_COARSE), maxCandidates);
+                }
+            }
+        }
+        regions.sort(Comparator.comparingDouble(Region::excessPower).reversed().thenComparingDouble(Region::centerOffsetHz));
+        return new Detection(regions, unreliable, total, coarseReferenceUnreliable);
+    }
+
+    private static void keepStrongest(List<Region> regions, Region region, int maximum) {
+        if (regions.size() < maximum) { regions.add(region); return; }
+        int weakest = 0;
+        for (int i = 1; i < regions.size(); i++)
+            if (regions.get(i).excessPower() < regions.get(weakest).excessPower()) weakest = i;
+        if (region.excessPower() > regions.get(weakest).excessPower()) regions.set(weakest, region);
+    }
+
+    /* Select the middle element without fully sorting every neighbourhood.
+       Double.compare preserves the JDK sort ordering for non-finite inputs. */
+    static double median(double[] values, int count) {
+        int target = count / 2, left = 0, right = count - 1;
+        while (left < right) {
+            double pivot = values[(left + right) >>> 1];
+            int i = left, j = right;
+            while (i <= j) {
+                while (Double.compare(values[i], pivot) < 0) i++;
+                while (Double.compare(values[j], pivot) > 0) j--;
+                if (i <= j) {
+                    double temporary = values[i]; values[i++] = values[j]; values[j--] = temporary;
+                }
+            }
+            if (target <= j) right = j;
+            else if (target >= i) left = i;
+            else break;
+        }
+        double upper = values[target];
+        if (count % 2 != 0) return upper;
+        double lower = values[0];
+        for (int i = 1; i < target; i++) if (Double.compare(values[i], lower) > 0) lower = values[i];
+        return (lower + upper) / 2;
+    }
+
+    /** Detection reference; GLOBAL_COARSE is vulnerable to occupied or coloured spectra. */
+    public enum Method { LOCAL_MEDIAN, GLOBAL_COARSE }
+
+    /** A threshold extent; its bandwidth is not necessarily occupied bandwidth. */
+    public record Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz,
+                         double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method) {
+        /** Validates finite measurements and an ordered nonnegative bin range. */
+        public Region {
+            Objects.requireNonNull(method);
+            if (!Double.isFinite(centerOffsetHz) || !Double.isFinite(peakOffsetHz)
+                    || !Double.isFinite(thresholdWidthHz) || thresholdWidthHz <= 0
+                    || !Double.isFinite(excessPower) || excessPower <= 0 || firstBin < 0 || lastBin < firstBin)
+                throw new IllegalArgumentException("Invalid spectral region");
+        }
+    }
+
+    /** Result with pre-cap region count and number of bins lacking a valid reference. */
+    public record Detection(List<Region> regions, int unreliableBins, int totalRegions, boolean coarseReferenceUnreliable) {
+        /** Defensively copies the bounded observations. */
+        public Detection {
+            regions = List.copyOf(regions);
+            if (regions.size() > 1024 || unreliableBins < 0 || totalRegions < regions.size())
+                throw new IllegalArgumentException("Invalid detection counts");
+        }
+        /** Creates a detection without a coarse-reference warning. */
+        public Detection(List<Region> regions, int unreliableBins, int totalRegions) {
+            this(regions, unreliableBins, totalRegions, false);
+        }
+    }
+}

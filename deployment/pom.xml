@@ -107,9 +107,10 @@
             <id>jsatinspector</id>
             <activation><activeByDefault>true</activeByDefault></activation>
             <properties><jsatinspector.archive>${project.build.directory}/jsatinspector-${project.version}.zip</jsatinspector.archive></properties>
-            <dependencies><dependency>
-                <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-inspector</artifactId><version>${project.version}</version>
-            </dependency></dependencies>
+            <dependencies>
+                <dependency><groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-inspector</artifactId><version>${project.version}</version></dependency>
+                <dependency><groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-analysis</artifactId><version>${project.version}</version></dependency>
+            </dependencies>
             <build><plugins><plugin>
                 <groupId>org.apache.maven.plugins</groupId><artifactId>maven-assembly-plugin</artifactId>
                 <executions><execution>

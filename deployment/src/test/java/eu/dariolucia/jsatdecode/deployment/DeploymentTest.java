@@ -26,6 +26,7 @@ public final class DeploymentTest {
     private static final String CORE_MODULE = "eu.dariolucia.jsatdecode.core";
     private static final String API_MODULE = "eu.dariolucia.jsatdecode.api";
     private static final String INSPECTOR_MODULE = "eu.dariolucia.jsatdecode.inspector";
+    private static final String ANALYSIS_MODULE = "eu.dariolucia.jsatdecode.analysis";
     private static final String DECODER_BASE_MODULE = "eu.dariolucia.jsatdecode.decoder.base";
     private static final String FILE_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.file";
     private static final String RADIO_SOURCE_MODULE = "eu.dariolucia.jsatdecode.source.fmcomms2";
@@ -38,7 +39,9 @@ public final class DeploymentTest {
             "eu.dariolucia.jsatdecode.decoder.hinode", FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE, HACKRF_SOURCE_MODULE,
             ZMQ_MODULE, JTDP_MODULE);
     private static final Set<String> DECODERS = Set.of("dummy", "elektrol_ggak", "hinode_s_tlm");
-    private static final Set<String> INSPECTOR_MODULES = Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE,
+    private static final Set<String> MINIMAL_INSPECTOR_MODULES = Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE,
+            FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE, HACKRF_SOURCE_MODULE);
+    private static final Set<String> INSPECTOR_MODULES = Set.of(API_MODULE, CORE_MODULE, INSPECTOR_MODULE, ANALYSIS_MODULE,
             FILE_SOURCE_MODULE, RADIO_SOURCE_MODULE, RTLSDR_SOURCE_MODULE, HACKRF_SOURCE_MODULE);
 
     /** Exercises each selected archive's module graph, providers and launchers in isolated processes. */
@@ -128,9 +131,14 @@ public final class DeploymentTest {
 
     private static void checkInspectorDeployment(Path archive, Path temporaryDirectory) throws Exception {
         PackageContents contents = checkArchive(archive, "jsatinspector", INSPECTOR_MODULES, temporaryDirectory);
-        check(contents.jars().size() == 7, "Inspector must contain only API, core, Inspector and source providers: " + contents.jars());
+        check(contents.jars().size() == 8, "Inspector must contain API, core, Inspector, scanner and source providers: " + contents.jars());
+        try (ZipFile analysis = new ZipFile(artifact(contents.lib(), "jsatdecode-analysis").toFile())) {
+            check(analysis.getEntry("META-INF/services/eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory") != null,
+                    "Scanner classpath service metadata missing");
+        }
         smokeIndependentSources(contents.lib(), contents.working());
         smokeIndependentInspector(contents.lib(), contents.working());
+        smokeIndependentScanner(contents.home(), contents.lib(), contents.working());
         smokeLaunchers(contents, false);
     }
 
@@ -151,6 +159,7 @@ public final class DeploymentTest {
         checkProjectRequirements(finder, RADIO_SOURCE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, RTLSDR_SOURCE_MODULE, Set.of(API_MODULE));
         checkProjectRequirements(finder, HACKRF_SOURCE_MODULE, Set.of(API_MODULE));
+        if (expectedModules.contains(ANALYSIS_MODULE)) checkProjectRequirements(finder, ANALYSIS_MODULE, Set.of(API_MODULE));
         if (expectedModules.contains(DECODER_BASE_MODULE)) {
             checkProjectRequirements(finder, DECODER_BASE_MODULE, Set.of(API_MODULE));
             checkProjectRequirements(finder, ZMQ_MODULE, Set.of(API_MODULE));
@@ -178,7 +187,7 @@ public final class DeploymentTest {
         var configuration = ModuleLayer.boot().configuration().resolveAndBind(finder, ModuleFinder.of(), Set.of(INSPECTOR_MODULE));
         Set<String> modules = configuration.modules().stream().map(module -> module.name())
                 .filter(name -> name.startsWith("eu.dariolucia.jsatdecode.")).collect(Collectors.toSet());
-        check(modules.equals(INSPECTOR_MODULES),
+        check(modules.equals(MINIMAL_INSPECTOR_MODULES),
                 "Independent Inspector requires unexpected project modules: " + modules);
         var requirements = finder.find(INSPECTOR_MODULE).orElseThrow().descriptor().requires().stream()
                 .map(ModuleDescriptor.Requires::name).filter(name -> name.startsWith("eu.dariolucia.jsatdecode."))
@@ -202,6 +211,42 @@ public final class DeploymentTest {
             check(result.exitCode() == 0 && result.output().contains("JSatInspector"),
                     "Independent Inspector launch failed: " + command + "\n" + result.output());
         }
+    }
+
+    private static void smokeIndependentScanner(Path home, Path lib, Path working) throws Exception {
+        Path example = home.resolve("docs/analysis/examples/scanner-provider");
+        Path api = artifact(lib, "jsatdecode-api");
+        Path providerClasses = Files.createDirectories(working.resolve("independent scanner provider classes"));
+        Path providerJar = working.resolve("independent scanner provider.jar");
+        Path consumerClasses = Files.createDirectories(working.resolve("independent scanner consumer classes"));
+        Path classpathClasses = Files.createDirectories(working.resolve("independent scanner classpath classes"));
+        Path providerSource = example.resolve("src/example/scanner/MetadataScannerFactory.java");
+        Path providerDescriptor = example.resolve("src/module-info.java");
+        Path consumerSource = example.resolve("consumer-src/example/consumer/Main.java");
+        Path consumerDescriptor = example.resolve("consumer-src/module-info.java");
+        check(Files.isRegularFile(providerSource) && Files.isRegularFile(consumerSource),
+                "Independent scanner provider example was not packaged");
+        Result providerCompilation = run(List.of(javaTool("javac"), "--module-path", api.toString(),
+                "-d", providerClasses.toString(), providerDescriptor.toString(), providerSource.toString()), working, false);
+        check(providerCompilation.exitCode() == 0, "Independent scanner provider did not compile:\n" + providerCompilation.output());
+        Result jar = run(List.of(javaTool("jar"), "--create", "--file", providerJar.toString(),
+                "-C", providerClasses.toString(), ".", "-C", example.resolve("resources").toString(), "META-INF"), working, false);
+        check(jar.exitCode() == 0, "Independent scanner provider JAR failed:\n" + jar.output());
+        Result consumerCompilation = run(List.of(javaTool("javac"), "--module-path", api.toString(),
+                "-d", consumerClasses.toString(), consumerDescriptor.toString(), consumerSource.toString()), working, false);
+        check(consumerCompilation.exitCode() == 0, "Independent scanner consumer did not compile:\n" + consumerCompilation.output());
+        String modulePath = api + java.io.File.pathSeparator + providerJar + java.io.File.pathSeparator + consumerClasses;
+        Result modular = run(List.of(javaTool("java"), "--module-path", modulePath,
+                "--module", "example.consumer/example.consumer.Main"), working, false);
+        check(modular.exitCode() == 0 && modular.output().contains("Independent scanner provider passed"),
+                "Independent modular scanner provider failed:\n" + modular.output());
+        Result classpathCompilation = run(List.of(javaTool("javac"), "-cp", api.toString(),
+                "-d", classpathClasses.toString(), consumerSource.toString()), working, false);
+        check(classpathCompilation.exitCode() == 0, "Classpath scanner consumer did not compile:\n" + classpathCompilation.output());
+        String classpath = api + java.io.File.pathSeparator + providerJar + java.io.File.pathSeparator + classpathClasses;
+        Result classpathRun = run(List.of(javaTool("java"), "-cp", classpath, "example.consumer.Main"), working, false);
+        check(classpathRun.exitCode() == 0 && classpathRun.output().contains("Independent scanner provider passed"),
+                "Independent classpath scanner provider failed:\n" + classpathRun.output());
     }
 
     private static void checkProjectRequirements(ModuleFinder finder, String module, Set<String> expected) {

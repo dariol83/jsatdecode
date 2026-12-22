@@ -2,6 +2,7 @@ package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.dsp.fft.WindowFunction;
 import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings;
 
 import java.io.IOException;
 import java.nio.file.*;
@@ -44,7 +45,7 @@ final class InspectorPreferences {
                     RecordingFormat.valueOf(p.getProperty("storage_format", d.storageFormat().name())),
                     Boolean.parseBoolean(p.getProperty("sidebar_collapsed", Boolean.toString(d.sidebarCollapsed()))),
                     integer(p, "width", d.windowWidth()), integer(p, "height", d.windowHeight()), source(p),
-                    SpectrumAveragingDomain.valueOf(p.getProperty("fft_averaging_domain", "LINEAR_POWER")));
+                    SpectrumAveragingDomain.valueOf(p.getProperty("fft_averaging_domain", "LINEAR_POWER")), scannerSettings(p));
             if (!Double.isFinite(restored.effectiveSampleRate()) || restored.effectiveSampleRate() <= 0 || restored.centerFrequency() < 0)
                 throw new IllegalArgumentException("Invalid source sample rate or center frequency");
             return restored;
@@ -81,6 +82,26 @@ final class InspectorPreferences {
             p.setProperty("source.software_decimation", Integer.toString(s.source().softwareDecimation()));
             s.source().properties().forEach((key, value) -> p.setProperty("source.property." + key, value));
         }
+        if (s.scannerSettings() != null) {
+            var scanner = s.scannerSettings();
+            p.setProperty("scanner.version", "1");
+            p.setProperty("scanner.fft_size", Integer.toString(scanner.fftSize()));
+            p.setProperty("scanner.hop_samples", Integer.toString(scanner.hopSamples()));
+            p.setProperty("scanner.threshold_db", Double.toString(scanner.thresholdDb()));
+            p.setProperty("scanner.min_bins", Integer.toString(scanner.minBins()));
+            p.setProperty("scanner.persistence", Integer.toString(scanner.persistence()));
+            p.setProperty("scanner.max_misses", Integer.toString(scanner.maxMisses()));
+            p.setProperty("scanner.max_candidates", Integer.toString(scanner.maxCandidates()));
+            if (scanner.inputLevelThreshold() != null)
+                p.setProperty("scanner.input_level_threshold", Double.toString(scanner.inputLevelThreshold()));
+            p.setProperty("scanner.mask_count", Integer.toString(scanner.masks().size()));
+            for (int i = 0; i < scanner.masks().size(); i++) {
+                var mask = scanner.masks().get(i);
+                p.setProperty("scanner.mask." + i + ".lower_hz", Double.toString(mask.lowerHz()));
+                p.setProperty("scanner.mask." + i + ".upper_hz", Double.toString(mask.upperHz()));
+                p.setProperty("scanner.mask." + i + ".label", mask.label());
+            }
+        }
         Files.createDirectories(file.toAbsolutePath().getParent());
         Path temporary = Files.createTempFile(file.toAbsolutePath().getParent(), "settings-", ".tmp");
         try {
@@ -99,6 +120,28 @@ final class InspectorPreferences {
             if (key.startsWith("source.property.")) values.put(key.substring("source.property.".length()), p.getProperty(key));
         }
         return new InspectorSourceSettings(p.getProperty("source.id"), values, integer(p, "source.software_decimation", 1));
+    }
+
+    private static ScannerSettings scannerSettings(Properties p) {
+        if (!p.containsKey("scanner.version")) return null;
+        try {
+            if (!"1".equals(p.getProperty("scanner.version"))) throw new IllegalArgumentException("Unsupported scanner settings version");
+            int count = integer(p, "scanner.mask_count", 0);
+            if (count < 0 || count > 16) throw new IllegalArgumentException("Invalid scanner mask count");
+            var masks = new java.util.ArrayList<eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.FrequencyMask>();
+            for (int i = 0; i < count; i++) masks.add(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.FrequencyMask(
+                    Double.parseDouble(p.getProperty("scanner.mask." + i + ".lower_hz")),
+                    Double.parseDouble(p.getProperty("scanner.mask." + i + ".upper_hz")),
+                    p.getProperty("scanner.mask." + i + ".label")));
+            return new ScannerSettings(Integer.parseInt(p.getProperty("scanner.fft_size")),
+                    Integer.parseInt(p.getProperty("scanner.hop_samples")), Double.parseDouble(p.getProperty("scanner.threshold_db")),
+                    Integer.parseInt(p.getProperty("scanner.min_bins")), Integer.parseInt(p.getProperty("scanner.persistence")),
+                    Integer.parseInt(p.getProperty("scanner.max_misses")), Integer.parseInt(p.getProperty("scanner.max_candidates")), masks,
+                    p.containsKey("scanner.input_level_threshold") ? Double.valueOf(p.getProperty("scanner.input_level_threshold")) : null);
+        } catch (RuntimeException e) {
+            LOG.log(System.Logger.Level.WARNING, "Invalid scanner settings; using automatic scanner defaults", e);
+            return null;
+        }
     }
 
     private static double number(Properties p, String key, double fallback) {

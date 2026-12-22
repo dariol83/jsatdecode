@@ -7,6 +7,8 @@ import java.awt.event.ComponentEvent;
 import java.awt.event.MouseEvent;
 import java.awt.geom.Path2D;
 import java.util.Locale;
+import java.util.List;
+import java.util.Objects;
 import java.util.function.IntConsumer;
 
 /**
@@ -24,6 +26,7 @@ public final class SpectrumPanel extends JPanel {
     static final int TOP = 28, BOTTOM = 38;
     private final Path2D.Double path;
     private SpectrumFrame frame;
+    private List<Region> regions = List.of();
     private boolean autoRange = true;
     private double minimumDb = -150, maximumDb = 0;
 
@@ -83,6 +86,40 @@ public final class SpectrumPanel extends JPanel {
         MonitoringWindow.requireEdt();
         frame = value;
         repaint();
+    }
+
+    /**
+     * Replaces optional relative-frequency overlays. At most 256 immutable
+     * regions are drawn; an empty list disables overlays. Must run on the EDT.
+     * @param value regions relative to the displayed frame centre
+     */
+    public void regions(List<Region> value) {
+        MonitoringWindow.requireEdt();
+        List<Region> copy = List.copyOf(value);
+        if (copy.size() > 256) throw new IllegalArgumentException("Too many spectrum regions");
+        regions = copy;
+        repaint();
+    }
+
+    /** A bounded frequency region, relative to the displayed centre in Hz. */
+    public record Region(double lowerOffsetHz, double upperOffsetHz, double centerOffsetHz, String label, boolean suspect) {
+        /** Validates finite frequency and width. */
+        public Region {
+            Objects.requireNonNull(label);
+            if (!Double.isFinite(centerOffsetHz) || !Double.isFinite(lowerOffsetHz) || !Double.isFinite(upperOffsetHz)
+                    || lowerOffsetHz >= upperOffsetHz || centerOffsetHz < lowerOffsetHz || centerOffsetHz > upperOffsetHz || label.length() > 32)
+                throw new IllegalArgumentException("Invalid spectrum region");
+        }
+    }
+
+    static Rectangle regionBounds(Region region, double sampleRate, int width, int height) {
+        if (!Double.isFinite(sampleRate) || sampleRate <= 0 || width <= 0 || height <= 0) return null;
+        double low = region.lowerOffsetHz();
+        double high = region.upperOffsetHz();
+        if (high < -sampleRate / 2 || low > sampleRate / 2) return null;
+        int left = (int) Math.floor((Math.max(-sampleRate / 2, low) / sampleRate + 0.5) * width);
+        int right = (int) Math.ceil((Math.min(sampleRate / 2, high) / sampleRate + 0.5) * width);
+        return new Rectangle(LEFT + left, TOP, Math.max(1, right - left), height);
     }
 
     SpectrumFrame frame() {
@@ -171,6 +208,17 @@ public final class SpectrumPanel extends JPanel {
             }
             g.setColor(new Color(0, 118, 160));
             g.draw(path);
+            for (Region region : regions) {
+                Rectangle bounds = regionBounds(region, frame.sampleRate(), w, h);
+                if (bounds == null) continue;
+                g.setColor(region.suspect() ? new Color(200, 125, 0, 45) : new Color(0, 145, 80, 35));
+                g.fill(bounds);
+                g.setColor(region.suspect() ? new Color(165, 90, 0) : new Color(0, 120, 65));
+                g.draw(bounds);
+                int center = LEFT + (int) Math.round((region.centerOffsetHz() / frame.sampleRate() + 0.5) * w);
+                g.drawLine(center, TOP, center, TOP + h);
+                g.drawString(region.label(), bounds.x + 2, bounds.y + 13);
+            }
         } finally {
             g.dispose();
         }

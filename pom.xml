@@ -33,6 +33,7 @@
 
     <modules>
         <module>api</module>
+        <module>analysis</module>
         <module>source_file</module>
         <module>source_fmcomms2</module>
         <module>source_rtlsdr</module>

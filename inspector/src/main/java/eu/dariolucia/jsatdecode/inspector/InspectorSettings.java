@@ -2,6 +2,7 @@ package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.dsp.fft.WindowFunction;
 import eu.dariolucia.jsatdecode.dsp.fft.SpectrumAveragingDomain;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings;
 
 import java.nio.file.Path;
 import java.util.Objects;
@@ -12,7 +13,8 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
                          int gain, int rxBufferSamples, double minDb, double maxDb, WindowFunction window,
                          double fftRate, int fftSize, int averaging, int waterfallRate,
                          Path storageFolder, RecordingFormat storageFormat, boolean sidebarCollapsed,
-                         int windowWidth, int windowHeight, InspectorSourceSettings source, SpectrumAveragingDomain averagingDomain) {
+                         int windowWidth, int windowHeight, InspectorSourceSettings source, SpectrumAveragingDomain averagingDomain,
+                         ScannerSettings scannerSettings) {
     private static final Set<Integer> RATES = Set.of(500_000, 1_000_000, 2_000_000, 3_000_000, 4_000_000, 5_000_000);
 
     InspectorSettings {
@@ -41,6 +43,16 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
         Objects.requireNonNull(storageFormat, "Storage format");
         windowWidth = Math.max(800, Math.min(16384, windowWidth));
         windowHeight = Math.max(600, Math.min(16384, windowHeight));
+    }
+
+    InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, int sampleRate, int decimation,
+                      int gain, int rxBufferSamples, double minDb, double maxDb, WindowFunction window,
+                      double fftRate, int fftSize, int averaging, int waterfallRate, Path storageFolder,
+                      RecordingFormat storageFormat, boolean sidebarCollapsed, int windowWidth, int windowHeight,
+                      InspectorSourceSettings source, SpectrumAveragingDomain averagingDomain) {
+        this(ipAddress, frequencyHz, bandwidth, sampleRate, decimation, gain, rxBufferSamples, minDb, maxDb,
+                window, fftRate, fftSize, averaging, waterfallRate, storageFolder, storageFormat, sidebarCollapsed,
+                windowWidth, windowHeight, source, averagingDomain, null);
     }
 
     InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, int sampleRate, int decimation,
@@ -100,6 +112,12 @@ record InspectorSettings(String ipAddress, double frequencyHz, int bandwidth, in
     InspectorSettings withSource(InspectorSourceSettings selection) {
         return new InspectorSettings(ipAddress, frequencyHz, bandwidth, sampleRate, decimation, gain,
                 rxBufferSamples, minDb, maxDb, window, fftRate, fftSize, averaging, waterfallRate,
-                storageFolder, storageFormat, sidebarCollapsed, windowWidth, windowHeight, selection, averagingDomain);
+                storageFolder, storageFormat, sidebarCollapsed, windowWidth, windowHeight, selection, averagingDomain, scannerSettings);
+    }
+
+    InspectorSettings withScannerSettings(ScannerSettings value) {
+        return new InspectorSettings(ipAddress, frequencyHz, bandwidth, sampleRate, decimation, gain,
+                rxBufferSamples, minDb, maxDb, window, fftRate, fftSize, averaging, waterfallRate,
+                storageFolder, storageFormat, sidebarCollapsed, windowWidth, windowHeight, source, averagingDomain, value);
     }
 }

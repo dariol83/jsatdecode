@@ -45,6 +45,9 @@
         </dependency>
         <!-- Providers are discovered at runtime; these dependencies exercise them only in tests. -->
         <dependency>
+            <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-analysis</artifactId><version>${project.version}</version><scope>test</scope>
+        </dependency>
+        <dependency>
             <groupId>eu.dariolucia.jsatdecode</groupId><artifactId>jsatdecode-source-file</artifactId><version>${project.version}</version><scope>test</scope>
         </dependency>
         <dependency>

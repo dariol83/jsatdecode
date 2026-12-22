@@ -50,6 +50,9 @@ public final class InspectorWindowDesktopTest {
                 check(((javax.swing.border.TitledBorder) border.getOutsideBorder()).getTitle().equals("Software decimation"),
                         "Software decimation is not in its own group");
                 check(factor.isEnabled(), "Software decimation disabled while disconnected");
+                check(!button(window, "Start scanner").isEnabled(), "Scanner enabled while disconnected");
+                check(button(window, "Scanner settings...").isEnabled(), "Scanner settings unavailable while idle");
+                check(!button(window, "Open channel...").isEnabled(), "Channel opening enabled while disconnected");
                 factor.setSelectedItem(2);
                 JComboBox<?> sources = labeled(window, "Source", JComboBox.class);
                 for (int index = 0; index < sources.getItemCount(); index++)
@@ -79,6 +82,8 @@ public final class InspectorWindowDesktopTest {
                 JTextField rxBuffer = labeled(window, "RX buffer (samples)", JTextField.class);
                 check(rxBuffer.getText().equals("16384"), "RX buffer sample default failed");
                 AbstractButton testMode = button(window, "Test mode");
+                // Source changes occur in this same EDT task; lay out before comparing coordinates.
+                window.validate();
                 check(button(window, "Advanced...").isEnabled() && button(window, "Advanced...").getY() > testMode.getY(),
                         "Advanced settings are not available below Test mode");
                 check(testMode.isEnabled() && testMode.getY() > button(window, "Connect").getY(),
@@ -118,6 +123,51 @@ public final class InspectorWindowDesktopTest {
                 check(actions.connectedSettings.source().configuration().getInt("buffer_size") == 4097, "RX buffer sample count changed before connection");
                 check(!labeled(window, "Device URI", JTextField.class).isEnabled(), "Hardware edits enabled during connection");
                 window.setConnection(true, false);
+                editScannerSettings(window, false);
+                check(actions.scannerSettings != null && actions.scannerSettings.fftSize() == 8192
+                                && actions.scannerSettings.hopSamples() == 4096 && actions.scannerSettings.masks().size() == 1
+                                && actions.scannerSettings.inputLevelThreshold() == 0.9,
+                        "Scanner dialog did not submit the requested overlap");
+                check(window.settings().scannerSettings().equals(actions.scannerSettings), "Scanner settings were not retained");
+                button(window, "Start scanner").doClick();
+                check(actions.scannerStarts == 1, "Scanner start action missing");
+                window.setDiscovery(true, false, "Scanner ready");
+                check(!button(window, "Scanner settings...").isEnabled(), "Scanner settings enabled during scanning");
+                var firstCandidate = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Candidate(1, "NEW", -10, -10, 5, 1, false, "LOCAL_MEDIAN", 0, -12.5, -7.5);
+                var secondCandidate = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Candidate(2, "TRACKED", 10, 10, 5, 1, false, "LOCAL_MEDIAN", 0, 7.5, 12.5);
+                window.displayDiscovery(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Snapshot(0, 0, 0, false, 0, 0,
+                        List.of(firstCandidate, secondCandidate)), 0);
+                JTable discoveryTable = descendants(window).stream().filter(JTable.class::isInstance)
+                        .map(JTable.class::cast).findFirst().orElseThrow();
+                discoveryTable.getRowSorter().toggleSortOrder(1);
+                discoveryTable.setRowSelectionInterval(0, 0);
+                long selectedId = (Long) discoveryTable.getValueAt(0, 0);
+                window.displayDiscovery(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Snapshot(1024, 0, 0, false, 0, 0,
+                        List.of(secondCandidate, firstCandidate)), 0);
+                check((Long) discoveryTable.getValueAt(discoveryTable.getSelectedRow(), 0) == selectedId,
+                        "Scanner selection did not survive an update");
+                button(window, "Stop scanner").doClick();
+                check(actions.scannerStops == 1, "Scanner stop action missing");
+                window.setDiscovery(false, false, "Scanner off");
+                var channelRequest = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 128);
+                window.displayChannels(List.of(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelStatus(11, channelRequest, 2000, 128, 128, 0, 0.25)));
+                check(!button(window, "Scanner settings...").isEnabled(), "Scanner settings enabled with an active channel");
+                JTable channelTable = descendants(window).stream().filter(JTable.class::isInstance).map(JTable.class::cast)
+                        .filter(table -> table.getModel() instanceof ChannelTableModel).findFirst().orElseThrow();
+                channelTable.setRowSelectionInterval(0, 0);
+                check(window.selectedChannelId() == 11, "Selected channel ID did not reach spectrum preview");
+                double[] channelPower = new double[1024];
+                channelPower[512] = 1;
+                window.displayChannelSpectrum(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelSpectrum(
+                        11, 0, 0, 0, 2000, WindowFunction.HANN, channelPower));
+                button(window, "Reset selected channel").doClick();
+                check(actions.resetChannel == 11, "Selected channel reset action missing");
+                check(button(window, "Stop selected channel").isEnabled(), "Channel stop disabled while active");
+                button(window, "Stop selected channel").doClick();
+                check(actions.stoppedChannel == 11, "Selected channel stop action missing");
+                window.displayChannels(List.of());
+                editScannerSettings(window, true);
+                check(window.settings().scannerSettings() == null, "Automatic scanner settings were not restored");
                 check(!button(window, "Advanced...").isEnabled(), "Advanced enabled while connected");
                 check(!testMode.isEnabled(), "Test mode enabled during normal radio reception");
                 check(labeled(window, "Tuning frequency (Hz)", JTextField.class).isEnabled(), "Runtime tuning edits disabled while connected");
@@ -242,6 +292,31 @@ public final class InspectorWindowDesktopTest {
         throw new AssertionError("Missing field: " + label);
     }
 
+    private static void editScannerSettings(InspectorWindow window, boolean automatic) {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Timer timer = new Timer(100, event -> {
+            JDialog dialog = java.util.Arrays.stream(Window.getWindows())
+                    .filter(value -> value instanceof JDialog d && d.isShowing() && d.getTitle().equals("Scanner settings"))
+                    .map(value -> (JDialog) value).findFirst().orElse(null);
+            if (dialog == null) return;
+            ((Timer) event.getSource()).stop();
+            try {
+                if (!automatic) {
+                    labeled(dialog, "FFT samples", JComboBox.class).setSelectedItem(8192);
+                    labeled(dialog, "Hop (input samples)", JSpinner.class).setValue(4096);
+                    labeled(dialog, "Suspect masks (lower Hz, upper Hz, label)", JTextArea.class).setText("-100, 100, DC");
+                    labeled(dialog, "Flag high input values", JCheckBox.class).setSelected(true);
+                    labeled(dialog, "Input component threshold", JSpinner.class).setValue(0.9);
+                }
+                button(dialog, automatic ? "Use automatic" : "Apply").doClick();
+            } catch (Throwable e) { failure.set(e); dialog.dispose(); }
+        });
+        timer.start();
+        try { button(window, "Scanner settings...").doClick(); }
+        finally { timer.stop(); }
+        if (failure.get() != null) throw new AssertionError("Scanner settings dialog failed", failure.get());
+    }
+
     private static AbstractButton button(Container root, String text) {
         for (Component component : descendants(root))
             if (component instanceof AbstractButton button && text.equals(button.getText())) return button;
@@ -263,8 +338,10 @@ public final class InspectorWindowDesktopTest {
 
     private static final class FakeActions implements InspectorWindow.Actions {
         final CountDownLatch fftChanged = new CountDownLatch(1);
-        int connections, disconnections, recordings, stops, tests, updates;
+        int connections, disconnections, recordings, stops, tests, updates, scannerStarts, scannerStops;
+        long stoppedChannel = -1, resetChannel = -1;
         InspectorSettings connectedSettings, fftSettings, recordedSettings, closedSettings;
+        eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings scannerSettings;
 
         @Override
         public void connect(InspectorSettings settings) { connections++; connectedSettings = settings; }
@@ -280,6 +357,11 @@ public final class InspectorWindowDesktopTest {
         public void changeFft(InspectorSettings settings) { fftSettings = settings; fftChanged.countDown(); }
         @Override
         public void updateSource(InspectorSettings settings) { updates++; }
+        @Override public void startDiscovery() { scannerStarts++; }
+        @Override public void stopDiscovery() { scannerStops++; }
+        @Override public void changeDiscoverySettings(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings settings) { scannerSettings = settings; }
+        @Override public void closeChannel(long id) { stoppedChannel = id; }
+        @Override public void resetChannel(long id) { resetChannel = id; }
         @Override
         public void close(InspectorSettings settings) { closedSettings = settings; }
     }

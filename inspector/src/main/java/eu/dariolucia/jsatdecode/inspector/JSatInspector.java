@@ -1,6 +1,10 @@
 package eu.dariolucia.jsatdecode.inspector;
 
 import eu.dariolucia.jsatdecode.ui.swing.SpectrumFrame;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory;
+import eu.dariolucia.jsatdecode.api.source.ComplexSampleBlock;
+import eu.dariolucia.jsatdecode.api.source.IqSampleView;
+import eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock;
 
 import javax.swing.*;
 import java.awt.GraphicsEnvironment;
@@ -60,6 +64,7 @@ public final class JSatInspector {
         private final ScheduledExecutorService management = Executors.newSingleThreadScheduledExecutor(r ->
                 new Thread(r, "jsatinspector-management"));
         private final AtomicBoolean closing = new AtomicBoolean();
+        private final AtomicBoolean discoveryResultFailed = new AtomicBoolean();
         private final Object analysisSettings = new Object();
         private final InspectorWindow window;
         private final Timer displayTimer;
@@ -67,10 +72,14 @@ public final class JSatInspector {
         private volatile InspectorSettings settings;
         private volatile InspectorAnalysis analysis;
         private volatile InspectorReceiver receiver;
+        private volatile SignalScannerFactory.Session discovery;
+        private volatile boolean scannerRunning;
+        private String discoveryName = "Scanner";
         private volatile DropSampleTest activeTest;
         private Throwable reportedRecordingFailure;
         private eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State reportedBufferState;
         private SpectrumFrame displayed;
+        private long lastDiscoveryDisplay;
 
         Session(InspectorPreferences preferences, InspectorSettings settings) {
             this.preferences = preferences;
@@ -131,8 +140,178 @@ public final class JSatInspector {
                 onEdt(() -> {
                     window.setConnection(false, false);
                     window.setRecording(false, false);
+                    window.setDiscovery(false, false, "Scanner off");
+                    window.displayChannels(List.of());
+                    window.setAnalysisDrops(0);
                     window.setStatus("Disconnected");
                 });
+            });
+        }
+
+        @Override
+        public void startDiscovery() {
+            window.setDiscovery(false, true, "Starting scanner...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session active = ensureAnalysisSession();
+                    active.setScanning(true);
+                    scannerRunning = true;
+                    String message = discoveryName + " | relative frequencies";
+                    onEdt(() -> { if (discovery == active && scannerRunning) window.setDiscovery(true, false, message); });
+                } catch (Exception e) {
+                    stopDiscoveryInternal();
+                    LOG.log(System.Logger.Level.WARNING, "Cannot start scanner", e);
+                    onEdt(() -> { window.setDiscovery(false, false, "Scanner unavailable: " + e.getMessage());
+                        window.displayChannels(List.of()); });
+                }
+            });
+        }
+
+        @Override
+        public void stopDiscovery() {
+            window.setDiscovery(true, true, "Stopping scanner...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session current = discovery;
+                    if (current != null) current.setScanning(false);
+                    scannerRunning = false;
+                    if (current != null && current.channels().isEmpty()) stopDiscoveryInternal();
+                    onEdt(() -> window.setDiscovery(false, false, "Scanner off"));
+                } catch (RuntimeException e) {
+                    stopDiscoveryInternal();
+                    LOG.log(System.Logger.Level.WARNING, "Cannot stop scanner cleanly", e);
+                    onEdt(() -> { window.setDiscovery(false, false, "Scanner stopped: " + e.getMessage());
+                        window.displayChannels(List.of()); });
+                }
+            });
+        }
+
+        @Override
+        public void changeDiscoverySettings(SignalScannerFactory.ScannerSettings value) {
+            synchronized (analysisSettings) { settings = settings.withScannerSettings(value); }
+        }
+
+        private SignalScannerFactory.Session ensureAnalysisSession() {
+            if (discovery != null) return discovery;
+            InspectorReceiver current = receiver;
+            if (current == null || !current.running()) throw new IllegalStateException("Connect before starting analysis");
+            var providers = DiscoveryProviders.discover();
+            if (providers.providers().isEmpty()) throw new IllegalStateException(providers.problems().isEmpty()
+                    ? "No scanner provider installed" : String.join("; ", providers.problems()));
+            var selected = providers.providers().getFirst();
+            var scannerSettings = settings.scannerSettings();
+            SignalScannerFactory.Session active = java.util.Objects.requireNonNull(scannerSettings == null
+                            ? selected.factory().open(current.sampleRate()) : selected.factory().open(current.sampleRate(), scannerSettings),
+                    "Scanner provider returned no session");
+            try {
+                active.setScanning(false);
+                current.setDiscoveryTap(new InspectorReceiver.DiscoveryTap() {
+                    @Override public void offer(ComplexSampleBlock block) { active.offer(block); }
+                    @Override public void offer(LeasedSampleBlock block) { active.offer(block); }
+                    @Override public void offer(IqSampleView view, LeasedSampleBlock block) { active.offerBorrowed(view, block); }
+                });
+                discovery = active;
+                discoveryResultFailed.set(false);
+                discoveryName = selected.descriptor().name();
+                if (!providers.problems().isEmpty()) LOG.log(System.Logger.Level.WARNING, String.join("; ", providers.problems()));
+                return active;
+            } catch (RuntimeException e) {
+                try { active.close(); } catch (RuntimeException cleanup) { e.addSuppressed(cleanup); }
+                throw e;
+            }
+        }
+
+        @Override
+        public void openChannels(List<Double> offsets, double bandwidthHz) {
+            window.setChannelBusy(true, "Opening channels...");
+            submit(() -> {
+                int opened = 0;
+                try {
+                    SignalScannerFactory.Session active = ensureAnalysisSession();
+                    double rate = receiver.sampleRate();
+                    for (double offset : offsets) {
+                        active.openChannel(ChannelRequestPlanner.plan(rate, offset, bandwidthHz));
+                        opened++;
+                    }
+                    int count = opened;
+                    var channels = active.channels();
+                    onEdt(() -> { window.displayChannels(channels); window.setChannelBusy(false, "Opened " + count + " channel(s)"); });
+                } catch (Exception e) {
+                    List<SignalScannerFactory.ChannelStatus> channels = List.of();
+                    boolean statusFailed = false;
+                    try {
+                        if (discovery != null) {
+                            channels = List.copyOf(discovery.channels());
+                            if (!scannerRunning && channels.isEmpty()) stopDiscoveryInternal();
+                        }
+                    } catch (RuntimeException statusFailure) {
+                        e.addSuppressed(statusFailure);
+                        stopDiscoveryInternal();
+                        statusFailed = true;
+                    }
+                    LOG.log(System.Logger.Level.WARNING, "Cannot open channel", e);
+                    int count = opened;
+                    var remaining = channels;
+                    boolean stopped = statusFailed;
+                    onEdt(() -> {
+                        if (stopped) window.setDiscovery(false, false, "Analysis stopped: provider status failed");
+                        window.displayChannels(remaining);
+                        window.setChannelBusy(false, "Opened " + count + "; channel error: " + e.getMessage());
+                    });
+                }
+            });
+        }
+
+        @Override
+        public void closeChannel(long id) {
+            window.setChannelBusy(true, "Stopping channel...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session active = discovery;
+                    if (active == null || !active.closeChannel(id)) throw new IllegalStateException("Channel no longer exists");
+                    var remaining = active.channels();
+                    if (!scannerRunning && remaining.isEmpty()) stopDiscoveryInternal();
+                    onEdt(() -> { window.displayChannels(remaining); window.setChannelBusy(false, "Channel stopped"); });
+                } catch (Exception e) {
+                    LOG.log(System.Logger.Level.WARNING, "Cannot stop channel", e);
+                    onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
+                }
+            });
+        }
+
+        @Override
+        public void resetChannel(long id) {
+            window.setChannelBusy(true, "Resetting channel...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session active = discovery;
+                    if (active == null || !active.resetChannel(id)) throw new IllegalStateException("Channel no longer exists");
+                    var channels = active.channels();
+                    onEdt(() -> { window.displayChannels(channels); window.displayChannelSpectrum(null);
+                        window.setChannelBusy(false, "Channel reset"); });
+                } catch (Exception e) {
+                    LOG.log(System.Logger.Level.WARNING, "Cannot reset channel", e);
+                    onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
+                }
+            });
+        }
+
+        @Override
+        public void exportChannel(long id, Path path) {
+            window.setChannelBusy(true, "Exporting channel...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session active = discovery;
+                    if (active == null || receiver == null) throw new IllegalStateException("Channel no longer exists");
+                    var status = active.channels().stream().filter(channel -> channel.id() == id).findFirst()
+                            .orElseThrow(() -> new IllegalStateException("Channel no longer exists"));
+                    var data = active.channelData(id);
+                    ChannelExport.write(path, data, status, receiver.settings().sourceId());
+                    onEdt(() -> window.setChannelBusy(false, "Exported " + path));
+                } catch (Exception e) {
+                    LOG.log(System.Logger.Level.WARNING, "Channel export failed", e);
+                    onEdt(() -> window.setChannelBusy(false, "Export failed: " + e.getMessage()));
+                }
             });
         }
 
@@ -249,6 +428,13 @@ public final class JSatInspector {
                     reportedBufferState = null;
                     InspectorReceiver current = receiver;
                     if (current == null) throw new IllegalStateException("Connect before updating source settings");
+                    if (discovery != null) {
+                        stopDiscoveryInternal();
+                        onEdt(() -> {
+                            window.setDiscovery(false, false, "Scanner stopped for source update");
+                            window.displayChannels(List.of());
+                        });
+                    }
                     current.updateSource(requested);
                     synchronized (analysisSettings) {
                         // Keep FFT edits made while the hardware request was in progress.
@@ -297,6 +483,28 @@ public final class JSatInspector {
                 window.display(frame, rows);
                 displayed = frame;
             }
+            SignalScannerFactory.Session scanner = discovery;
+            long now = System.nanoTime();
+            if (scanner != null && now - lastDiscoveryDisplay >= 250_000_000L) {
+                try {
+                    var drops = scanner.dropCounts();
+                    window.displayDiscovery(scanner.latest(), drops.total());
+                    window.displayChannels(scanner.channels());
+                    scanner.monitorChannel(window.selectedChannelId());
+                    window.displayChannelSpectrum(scanner.latestChannelSpectrum());
+                    window.setAnalysisDrops(drops, scanner.load());
+                }
+                catch (RuntimeException e) {
+                    if (discoveryResultFailed.compareAndSet(false, true)) submit(() -> {
+                        if (discovery == scanner) {
+                            stopDiscoveryInternal();
+                            LOG.log(System.Logger.Level.WARNING, "Scanner result failed", e);
+                            onEdt(() -> window.setDiscovery(false, false, "Scanner stopped: " + e.getMessage()));
+                        }
+                    });
+                }
+                lastDiscoveryDisplay = now;
+            }
         }
 
         private void monitor() {
@@ -317,9 +525,24 @@ public final class JSatInspector {
                     onEdt(() -> {
                         window.setConnection(false, false);
                         window.setRecording(false, false);
+                        window.setDiscovery(false, false, "Scanner off");
+                        window.displayChannels(List.of());
+                        window.setAnalysisDrops(0);
                         if (failure == null && completed.recordingFailure() == null) window.setStatus("Source completed");
                     });
                     return;
+                }
+                SignalScannerFactory.Session scanner = discovery;
+                Throwable scannerFailure = receiver.discoveryFailure();
+                if (scannerFailure == null && scanner != null) scannerFailure = scanner.failure();
+                if (scannerFailure != null && scanner != null) {
+                    Throwable reported = scannerFailure;
+                    stopDiscoveryInternal();
+                    LOG.log(System.Logger.Level.WARNING, "Scanner stopped", reported);
+                    onEdt(() -> {
+                        window.setDiscovery(false, false, "Scanner stopped: " + reported.getMessage());
+                        window.displayChannels(List.of());
+                    });
                 }
                 Throwable recordingFailure = receiver.recordingFailure();
                 if (recordingFailure != null && recordingFailure != reportedRecordingFailure) {
@@ -332,6 +555,7 @@ public final class JSatInspector {
         }
 
         private void stopSession() {
+            stopDiscoveryInternal();
             InspectorReceiver oldReceiver = receiver;
             receiver = null;
             InspectorAnalysis oldAnalysis = analysis;
@@ -344,6 +568,18 @@ public final class JSatInspector {
                 }
             }
             finally { if (oldAnalysis != null) oldAnalysis.close(); }
+        }
+
+        private void stopDiscoveryInternal() {
+            SignalScannerFactory.Session old = discovery;
+            discovery = null;
+            scannerRunning = false;
+            InspectorReceiver current = receiver;
+            if (current != null) current.setDiscoveryTap(null);
+            if (old != null) {
+                try { old.close(); }
+                catch (RuntimeException e) { LOG.log(System.Logger.Level.WARNING, "Scanner cleanup failed", e); }
+            }
         }
 
         private void submit(Runnable operation) {

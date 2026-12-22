@@ -12,6 +12,7 @@
             <include>eu.dariolucia.jsatdecode:jsatdecode-api</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-core</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-inspector</include>
+            <include>eu.dariolucia.jsatdecode:jsatdecode-analysis</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-file</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-fmcomms2</include>
             <include>eu.dariolucia.jsatdecode:jsatdecode-source-rtlsdr</include>
@@ -45,6 +46,8 @@
                 <include>core/README.md</include><include>core/docs/**</include>
                 <include>core/examples/rtlsdr-dummy.properties</include><include>core/examples/hackrf-dummy.properties</include>
                 <include>inspector/README.md</include><include>inspector/docs/**</include>
+                <include>analysis/README.md</include>
+                <include>analysis/examples/**</include>
                 <include>decoder_*/README.md</include><include>decoder_*/docs/**</include><include>decoder_*/examples/**</include>
                 <include>regression/*.md</include>
             </includes>

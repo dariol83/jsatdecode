@@ -32,6 +32,8 @@ final class InspectorReceiver implements AutoCloseable {
     private final SampleSourceFactory factory;
     private final InspectorDecimator decimator;
     private final Consumer<IqSampleView> analysisSink;
+    private final AtomicReference<DiscoveryTap> discoveryTap = new AtomicReference<>();
+    private volatile RuntimeException discoveryFailure;
     private final AtomicReference<IqRecorder> activeRecorder = new AtomicReference<>();
     private final double acquisitionRate;
     private volatile double observedRate;
@@ -129,8 +131,36 @@ final class InspectorReceiver implements AutoCloseable {
         acceptView(block, null);
     }
 
-    private void acceptLeased(LeasedSampleBlock block) {
+    void acceptLeased(LeasedSampleBlock block) {
         block.withView(view -> acceptView(view, block));
+    }
+
+    /* A tap copies borrowed input before returning. Lifecycle and closure
+       belong to the management thread. */
+    interface DiscoveryTap {
+        void offer(ComplexSampleBlock block);
+        void offer(LeasedSampleBlock block);
+        default void offer(IqSampleView view, LeasedSampleBlock block) { offer(block); }
+    }
+
+    void setDiscoveryTap(DiscoveryTap tap) {
+        if (closed && tap != null) throw new IllegalStateException("Receiver is closed");
+        discoveryFailure = null;
+        discoveryTap.set(tap);
+    }
+
+    RuntimeException discoveryFailure() { return discoveryFailure; }
+
+    private void offerDiscovery(ComplexSampleBlock legacy, LeasedSampleBlock leased, IqSampleView view) {
+        DiscoveryTap tap = discoveryTap.get();
+        if (tap == null) return;
+        try {
+            if (leased != null) tap.offer(view, leased);
+            else tap.offer(legacy);
+        } catch (RuntimeException e) {
+            discoveryFailure = e;
+            discoveryTap.compareAndSet(tap, null);
+        }
     }
 
     private void acceptView(IqSampleView block, LeasedSampleBlock borrowed) {
@@ -154,18 +184,20 @@ final class InspectorReceiver implements AutoCloseable {
             if (effective.complexSamples() == 0) return;
             IqRecorder recording = activeRecorder.get();
             if (recording != null) recording.offer(effective);
+            offerDiscovery(effective, null, null);
             analysisSink.accept(effective);
         } else if (decimator.bypassed()) {
             if (block.complexSamples() == 0) return;
             IqRecorder recording = activeRecorder.get();
             if (recording != null) recording.offer(borrowed);
+            offerDiscovery(null, borrowed, block);
             analysisSink.accept(block);
         } else {
             try (LeasedSampleBlock effective = decimator.processLeased(block)) {
                 if (effective.complexSamples() == 0) return;
                 IqRecorder recording = activeRecorder.get();
                 if (recording != null) recording.offer(effective);
-                effective.withView(analysisSink);
+                effective.withView(view -> { offerDiscovery(null, effective, view); analysisSink.accept(view); });
             }
         }
     }
@@ -272,6 +304,7 @@ final class InspectorReceiver implements AutoCloseable {
     public void close() {
         if (closed) return;
         closed = true;
+        discoveryTap.set(null);
         try { source.close(); } finally {
             stopRecording();
             decimator.close();
