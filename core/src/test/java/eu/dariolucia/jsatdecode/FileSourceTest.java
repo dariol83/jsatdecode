@@ -706,7 +706,7 @@ public final class FileSourceTest {
     private static void discovery() {
         var factories = ServiceLoader.load(SampleSourceFactory.class).stream().map(ServiceLoader.Provider::get).toList();
         check(factories.stream().map(factory -> factory.descriptor().id()).collect(java.util.stream.Collectors.toSet())
-                .equals(Set.of("cf32", "cs16", "wav", "fmcomms2", "rtlsdr")));
+                .equals(Set.of("cf32", "cs16", "wav", "fmcomms2", "rtlsdr", "hackrf")));
         check(new Cf32SourceFactory().descriptor().id().equals("cf32"));
         check(new eu.dariolucia.jsatdecode.source.cs16.Cs16SourceFactory().descriptor().id().equals("cs16"));
         check(new WavSourceFactory().descriptor().id().equals("wav"));
