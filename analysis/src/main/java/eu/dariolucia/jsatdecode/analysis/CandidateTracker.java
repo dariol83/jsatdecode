@@ -79,6 +79,7 @@ public final class CandidateTracker {
             track.lastEvaluated = sampleIndex;
             if (!track.matched) {
                 if (!track.published) { iterator.remove(); continue; }
+                track.hits = 0;
                 track.misses++;
                 if (track.misses > maxMisses) {
                     result.add(track.snapshot(Status.LOST));
@@ -115,7 +116,10 @@ public final class CandidateTracker {
     /** Lifecycle state; LOST is emitted only once. */
     public enum Status { NEW, TRACKED, STALE, LOST }
 
-    /** Immutable observation; sample indices belong to the caller's epoch. */
+    /** Immutable observation; sample indices belong to the caller's epoch.
+     * Consecutive hits is zero for stale and lost observations and restarts at
+     * one when a retained track is detected again.
+     */
     public record Track(long id, Status status, SpectralDetector.Region region,
                         long firstSeenSample, long lastSeenSample, int consecutiveHits, int missedUpdates,
                         long lastEvaluatedSample, long observedWindows, long detectedWindows) { }

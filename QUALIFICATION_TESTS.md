@@ -1,5 +1,15 @@
 # Qualification test record
 
+## 2026-12-23: tracker consecutive-hit reporting
+
+- Starting revision `be5f4857115de5ee54e0daeb71401e692b76f0ec`. A missed
+  observation now resets the consecutive-hit count to zero, including on the
+  LOST event; a reacquired retained track keeps its ID and starts at one.
+- On Linux x86-64, Temurin 25.0.5.1 and Maven 3.9.11, `mvn -pl analysis -am
+  test` exited 0: 45 analysis JUnit tests, no failures or skips. This includes
+  direct stale, lost and reacquisition assertions. The full reactor was not
+  rerun for this change. Phase 1 gates remain unqualified as described below.
+
 ## 2026-12-23: bounded tracker replacement regression
 
 - Starting revision `51a254c8060b6795d38c8287fff94e2bd44c96d7`, clean

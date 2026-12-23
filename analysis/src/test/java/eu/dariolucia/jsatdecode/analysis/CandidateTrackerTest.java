@@ -24,16 +24,29 @@ class CandidateTrackerTest {
         assertEquals(CandidateTracker.Status.TRACKED, next.status());
         var stale = tracker.update(300, detection()).tracks().getFirst();
         assertEquals(CandidateTracker.Status.STALE, stale.status());
+        assertEquals(0, stale.consecutiveHits());
         assertEquals(4, stale.observedWindows());
         assertEquals(3, stale.detectedWindows());
         var lost = tracker.update(400, detection()).tracks().getFirst();
         assertEquals(CandidateTracker.Status.LOST, lost.status());
+        assertEquals(0, lost.consecutiveHits());
         assertEquals(5, lost.observedWindows());
         assertEquals(3, lost.detectedWindows());
         assertEquals(400, lost.lastEvaluatedSample());
         assertTrue(tracker.update(500, detection(100)).tracks().isEmpty());
         assertNotEquals(first.id(), tracker.update(600, detection(100)).tracks().getFirst().id());
         assertThrows(IllegalArgumentException.class, () -> tracker.update(600, detection()));
+    }
+
+    @Test void hitCountRestartsAfterAStaleObservation() {
+        var tracker = new CandidateTracker(10, 2, 2, 4);
+        tracker.update(0, detection(100));
+        long id = tracker.update(100, detection(100)).tracks().getFirst().id();
+        assertEquals(0, tracker.update(200, detection()).tracks().getFirst().consecutiveHits());
+        var recovered = tracker.update(300, detection(100)).tracks().getFirst();
+        assertEquals(id, recovered.id());
+        assertEquals(1, recovered.consecutiveHits());
+        assertEquals(2, tracker.update(400, detection(100)).tracks().getFirst().consecutiveHits());
     }
 
     @Test void boundsCapacityAndResetDoesNotReuseIdentity() {
