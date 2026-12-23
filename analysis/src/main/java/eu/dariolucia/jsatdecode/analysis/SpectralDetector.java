@@ -78,6 +78,7 @@ public final class SpectralDetector {
         double globalMedian = coarseReferenceUnreliable ? Double.NaN : median(globalValues, globalCount);
         if (!(globalMedian > 0) || !Double.isFinite(globalMedian)) coarseReferenceUnreliable = true;
         boolean[] suspectReference = new boolean[size];
+        java.util.BitSet unreliableMask = new java.util.BitSet(size);
         int unreliable = 0;
         for (int bin = 0; bin < size; bin++) {
             int count = 0;
@@ -85,16 +86,17 @@ public final class SpectralDetector {
                 if (bin - distance >= 0 && !excluded[bin - distance]) reference[count++] = spectrum.density(bin - distance);
                 if (bin + distance < size && !excluded[bin + distance]) reference[count++] = spectrum.density(bin + distance);
             }
-            if (count < referenceBins) { unreliable++; continue; }
+            if (count < referenceBins) { unreliable++; unreliableMask.set(bin); continue; }
             double median = median(reference, count);
             double value = spectrum.density(bin);
-            if (!(median > 0) || !Double.isFinite(median) || !Double.isFinite(value)) { unreliable++; continue; }
+            if (!(median > 0) || !Double.isFinite(median) || !Double.isFinite(value)) { unreliable++; unreliableMask.set(bin); continue; }
             // A locally elevated baseline may contain broad signal power or
             // coloured interference. Retain the candidate, but suppress its
             // noise-relative measurements instead of presenting a biased SNR.
             if (coarseReferenceUnreliable || median > 4 * globalMedian) {
                 suspectReference[bin] = true;
                 unreliable++;
+                unreliableMask.set(bin);
             }
             localMedian[bin] = median;
             if (value > median * ratio) {
@@ -130,21 +132,20 @@ public final class SpectralDetector {
             }
             start = end;
         }
-        // A broad signal can occupy its local reference. Compare 16-bin groups
-        // to the full-spectrum median after removing the strongest bin. This
-        // prevents one tone from making an otherwise empty group look broad
-        // without discarding real broadband energy that also contains a peak.
+        // A broad signal can occupy its local reference. Compare each 16-bin
+        // group's median to the global median. A mean, even with its strongest
+        // bin removed, can mistake a windowed tone's several leakage bins for
+        // broadband energy when that tone straddles two groups.
         if (Double.isFinite(globalMedian) && globalMedian > 0) {
             int groups = size / 16;
             boolean[] elevated = new boolean[groups];
+            double[] groupValues = new double[16];
             for (int group = 0; group < groups; group++) {
-                double sum = 0, maximum = 0;
                 for (int bin = group * 16; bin < group * 16 + 16; bin++) {
-                    double value = spectrum.density(bin);
-                    sum += value;
-                    maximum = Math.max(maximum, value);
+                    groupValues[bin - group * 16] = spectrum.density(bin);
                 }
-                elevated[group] = Double.isFinite(sum) && (sum - maximum) / 15 > globalMedian * 4;
+                double groupMedian = median(groupValues, 16);
+                elevated[group] = Double.isFinite(groupMedian) && groupMedian > globalMedian * 4;
             }
             for (int group = 0; group < groups;) {
                 if (!elevated[group]) { group++; continue; }
@@ -169,7 +170,7 @@ public final class SpectralDetector {
             }
         }
         regions.sort(Comparator.comparingDouble(Region::excessPower).reversed().thenComparingDouble(Region::centerOffsetHz));
-        return new Detection(regions, unreliable, total, coarseReferenceUnreliable);
+        return new Detection(regions, unreliable, total, coarseReferenceUnreliable, unreliableMask);
     }
 
     private static void keepStrongest(List<Region> regions, Region region, int maximum) {
@@ -254,12 +255,33 @@ public final class SpectralDetector {
     }
 
     /** Result with pre-cap region count and number of bins lacking a valid reference. */
-    public record Detection(List<Region> regions, int unreliableBins, int totalRegions, boolean coarseReferenceUnreliable) {
+    public record Detection(List<Region> regions, int unreliableBins, int totalRegions, boolean coarseReferenceUnreliable,
+                            java.util.BitSet unreliableBinMask) {
         /** Defensively copies the bounded observations. */
         public Detection {
             regions = List.copyOf(regions);
             if (regions.size() > 1024 || unreliableBins < 0 || totalRegions < regions.size())
                 throw new IllegalArgumentException("Invalid detection counts");
+            if (unreliableBinMask != null) {
+                unreliableBinMask = (java.util.BitSet) unreliableBinMask.clone();
+                if (unreliableBinMask.cardinality() != unreliableBins || unreliableBinMask.length() > 131072)
+                    throw new IllegalArgumentException("Invalid unreliable-bin mask");
+            }
+        }
+        /** Returns a copy; null means that only the aggregate count is known. */
+        @Override public java.util.BitSet unreliableBinMask() {
+            return unreliableBinMask == null ? null : (java.util.BitSet) unreliableBinMask.clone();
+        }
+        /** Whether the given half-open bin interval contains unreliable references. */
+        public boolean unreliableIn(int first, int end) {
+            if (first < 0 || end < first) throw new IllegalArgumentException("Invalid bin interval");
+            if (unreliableBinMask == null) return unreliableBins != 0;
+            int next = unreliableBinMask.nextSetBit(first);
+            return next >= 0 && next < end;
+        }
+        /** Creates a detection without per-bin quality information. */
+        public Detection(List<Region> regions, int unreliableBins, int totalRegions, boolean coarseReferenceUnreliable) {
+            this(regions, unreliableBins, totalRegions, coarseReferenceUnreliable, null);
         }
         /** Creates a detection without a coarse-reference warning. */
         public Detection(List<Region> regions, int unreliableBins, int totalRegions) {

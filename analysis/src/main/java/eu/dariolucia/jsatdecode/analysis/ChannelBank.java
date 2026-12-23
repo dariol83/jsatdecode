@@ -156,7 +156,7 @@ public final class ChannelBank {
     /** Updates sampled occupancy and candidate hold from a valid scanner window. */
     public void observe(StreamingScanner.Observation observation, int fftSize) {
         Objects.requireNonNull(observation);
-        if (fftSize < 1 || observation.detection().unreliableBins() != 0 || observation.detection().coarseReferenceUnreliable()
+        if (fftSize < 1 || observation.detection().coarseReferenceUnreliable()
                 || observation.detection().totalRegions() > observation.detection().regions().size()
                 || observation.tracks().rejectedRegions() > 0) return;
         double spacing = inputRate / fftSize;
@@ -164,6 +164,9 @@ public final class ChannelBank {
             Channel channel = iterator.next();
             double lower = channel.config.offsetHz() - channel.config.bandwidthHz() / 2;
             double upper = channel.config.offsetHz() + channel.config.bandwidthHz() / 2;
+            int firstBin = Math.max(0, (int) Math.floor(lower / spacing + fftSize / 2.0 - 0.5));
+            int endBin = Math.min(fftSize, (int) Math.ceil(upper / spacing + fftSize / 2.0 + 0.5));
+            if (observation.detection().unreliableIn(firstBin, endBin)) continue;
             boolean occupied = observation.detection().regions().stream().anyMatch(region -> {
                 double lo = (region.firstBin() - fftSize / 2.0 - 0.5) * spacing;
                 double hi = (region.lastBin() - fftSize / 2.0 + 0.5) * spacing;

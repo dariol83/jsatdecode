@@ -102,6 +102,26 @@ class PhaseOneSyntheticMatrixTest {
                         && Math.abs(t.region().centerOffsetHz() - 200) < 32));
     }
 
+    @Test void detectsQuadratureModulatedSyntheticSignalsAtBothFrequencySigns() {
+        for (int center : new int[]{-200, 200}) for (int seed = 0; seed < 5; seed++) {
+            var symbols = new Random(63000L + seed);
+            var noise = new Random(65000L + seed);
+            float[] iq = new float[4 * N * 2];
+            double si = 1, sq = 1;
+            for (int n = 0; n < 4 * N; n++) {
+                if (n % 16 == 0) { si = symbols.nextBoolean() ? 1 : -1; sq = symbols.nextBoolean() ? 1 : -1; }
+                double phase = 2 * Math.PI * center * n / N, c = Math.cos(phase), s = Math.sin(phase);
+                iq[2*n] = (float) (0.5 * (si * c - sq * s) + 0.02 * noise.nextGaussian());
+                iq[2*n+1] = (float) (0.5 * (si * s + sq * c) + 0.02 * noise.nextGaussian());
+            }
+            var scanner = new StreamingScanner(N, N, WindowFunction.RECTANGULAR,
+                    new SpectralDetector(32, 3, 25, 1, 32), new CandidateTracker(32, 2, 1, 32));
+            var tracks = scanner.accept(new ComplexSampleBlock(iq, 4 * N, 0, 0, N)).observations().getLast().tracks().tracks();
+            assertTrue(tracks.stream().anyMatch(t -> t.region().method() == SpectralDetector.Method.GLOBAL_COARSE
+                    && Math.abs(t.region().centerOffsetHz() - center) < 32), "center " + center + " seed " + seed);
+        }
+    }
+
     @Test void measuresCarrierRecallAndFalseTracksAcrossInputSnr() {
         double[] amplitudes = {0.05, 0.1, 0.2, 0.4};
         for (double amplitude : amplitudes) {
@@ -125,6 +145,29 @@ class PhaseOneSyntheticMatrixTest {
                     amplitude, 10 * Math.log10(amplitude * amplitude / 0.02), detected, falseTracks);
             if (amplitude == 0.4) { assertEquals(20, detected); assertEquals(0, falseTracks); }
         }
+    }
+
+    @Test void easyFractionalCarriersAcrossTheBandMeetFrequencyAndFalseTrackBounds() {
+        double[] frequencies = {-470.25, -255.25, -0.25, 131.25, 460.25};
+        double maxError = 0;
+        for (double frequency : frequencies) for (int seed = 0; seed < 10; seed++) {
+            var random = new Random(36001L + seed);
+            float[] iq = new float[3 * N * 2];
+            for (int n = 0; n < 3 * N; n++) {
+                double phase = 2 * Math.PI * frequency * n / N;
+                iq[2*n] = (float) (0.2 * Math.cos(phase) + 0.02 * random.nextGaussian());
+                iq[2*n+1] = (float) (0.2 * Math.sin(phase) + 0.02 * random.nextGaussian());
+            }
+            var scanner = new StreamingScanner(N, N, WindowFunction.HANN,
+                    new SpectralDetector(32, 3, 25, 1, 32), new CandidateTracker(4, 2, 1, 32));
+            var tracks = scanner.accept(new ComplexSampleBlock(iq, 3 * N, 0, 0, N))
+                    .observations().getLast().tracks().tracks();
+            assertEquals(1, tracks.size(), "frequency " + frequency + " seed " + seed + " tracks " + tracks);
+            double error = Math.abs(tracks.getFirst().region().centerOffsetHz() - frequency);
+            assertTrue(error <= 2, "frequency " + frequency + " seed " + seed + " error " + error);
+            maxError = Math.max(maxError, error);
+        }
+        System.out.printf(java.util.Locale.ROOT, "Fractional CW: 50/50 detected; false tracks=0; max centre error=%.6f bins%n", maxError);
     }
 
     @Test void associationKeepsBothCompatibleTracksInAmbiguousTwoToneUpdate() {

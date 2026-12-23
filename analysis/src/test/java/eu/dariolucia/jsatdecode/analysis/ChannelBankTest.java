@@ -6,6 +6,34 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Checks independent channels, bounded history, input mapping and resets. */
 class ChannelBankTest {
+    @Test void unreliableBroadbandReferenceDoesNotFreezeAnUnrelatedChannel() {
+        int size = 1024;
+        double[] i = new double[size], q = new double[size];
+        var noise = new java.util.Random(72041);
+        for (int bin = 0; bin < size; bin++) {
+            double amplitude = bin >= 128 && bin < 192 ? 8 : 1;
+            i[bin] = amplitude * noise.nextGaussian();
+            q[bin] = amplitude * noise.nextGaussian();
+        }
+        i[768] += 2000; // -2 kHz, well separated from the contaminated +1 to +1.5 kHz reference
+        new eu.dariolucia.jsatdecode.dsp.fft.ComplexFft(size).inverse(i, q);
+        float[] iq = new float[size * 2];
+        for (int n = 0; n < size; n++) { iq[2*n] = (float) i[n]; iq[2*n+1] = (float) q[n]; }
+        var psd = new PowerSpectrum(size, eu.dariolucia.jsatdecode.dsp.fft.WindowFunction.RECTANGULAR)
+                .analyse(new ComplexSampleBlock(iq, size, 0, 0, 8000));
+        var detection = new SpectralDetector(32, 3, 25, 1, 16).detect(psd);
+        assertTrue(detection.unreliableBins() > 0);
+        assertFalse(detection.coarseReferenceUnreliable());
+        assertTrue(detection.regions().stream().anyMatch(r -> Math.abs(r.peakOffsetHz() + 2000) < 1));
+        var tracker = new CandidateTracker(30, 1, 1, 16);
+        var bank = new ChannelBank(8000, 2, 16384);
+        bank.add(new ChannelBank.Config(-2000, 600, 4, 127, 1024));
+        bank.add(new ChannelBank.Config(1250, 600, 4, 127, 1024));
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, detection, tracker.update(0, detection), 0), size);
+        assertEquals(1, bank.statuses().getFirst().observedWindows(), "unrelated clean band must remain observable");
+        assertEquals(1, bank.statuses().getFirst().occupiedWindows());
+        assertEquals(0, bank.statuses().getLast().observedWindows(), "contaminated band must remain unknown");
+    }
     @Test void occupancyAndCandidateHoldUseOnlyReliableWindowsAndNeverFollowAnotherId() {
         var bank = new ChannelBank(8000, 2, 16384);
         var cfg = new ChannelBank.Config(1000, 600, 4, 127, 1024);
@@ -59,6 +87,22 @@ class ChannelBankTest {
         var empty = new SpectralDetector.Detection(java.util.List.of(), 0, 0);
         bank.observe(new StreamingScanner.Observation(1024, 0, 0, empty, tracker.update(1024, empty), 0), 1024);
         assertTrue(bank.statuses().isEmpty());
+    }
+
+    @Test void holdAdvancesOnlyForItsOwnReliablePassband() {
+        var bank = new ChannelBank(8000, 2, 16384);
+        bank.add(new ChannelBank.Config(-2000, 600, 4, 127, 1024), 1, 1);
+        bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 2, 1);
+        var tracker = new CandidateTracker(2, 1, 0, 8);
+        var unreliable = new java.util.BitSet();
+        unreliable.set(640); // +1 kHz only
+        var detection = new SpectralDetector.Detection(java.util.List.of(), 1, 0, false, unreliable);
+        unreliable.clear();
+        detection.unreliableBinMask().clear();
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, detection, tracker.update(0, detection), 0), 1024);
+        assertEquals(1, bank.statuses().size());
+        assertEquals(2, bank.statuses().getFirst().candidateId(), "only the clean channel's hold expires");
+        assertEquals(0, bank.statuses().getFirst().observedWindows());
     }
     private static ComplexSampleBlock tones(int start, int count) {
         float[] iq = new float[count * 2];

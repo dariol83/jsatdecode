@@ -19,8 +19,12 @@ not calibrated dBm. The input must be a contiguous window; this component does
 not detect gaps or perform averaging. It uses no source leases beyond the call.
 
 `ChannelExtractor` mixes by a signed frequency offset and applies a causal,
-odd-length Blackman-windowed sinc low-pass FIR before integer decimation. Its
-blocks map each output to its input emission index and report the group delay
+odd-length Blackman-windowed sinc low-pass FIR before integer decimation. The
+FIR uses symmetric tap pairs and a duplicated circular history to reduce work;
+its extra history memory is bounded by the configured tap count. Floating-point
+summation order differs from direct convolution. An independently computed complex
+convolution fixture checks the resulting numerical error.
+Output blocks map each sample to its input emission index and report the group delay
 and count of startup-transient samples. It rejects a sample-index gap until
 reset. Its cutoff is the nominal sinc cutoff, not a guaranteed passband edge;
 the caller must independently verify transition margin, usable receiver band,
@@ -45,8 +49,8 @@ of neighbouring bins. It groups consecutive bins above the configured ratio;
 its width is the threshold extent, not a 99% occupied-bandwidth measurement.
 The centroid is weighted by power above the local median. It reports invalid
 noise-reference bins and caps output regions, retaining the strongest excess
-power first. A separate coarse path compares groups of 16 bins with the global
-median after removing each group's strongest bin; two consecutive elevated
+power first. A separate coarse path compares each 16-bin group's median with the
+global median; two consecutive elevated
 groups are required. The coarse path is vulnerable to occupied and coloured
 spectra, and its extent is quantized in 16-bin groups. A local median can be contaminated by broad signals or adjacent
 interference; zero reference power produces an invalid reference rather than
@@ -81,7 +85,9 @@ reported with truncation, not evidence that signals share a transmitter.
 Each open channel reports the fraction of reliable sampled scanner windows in which
 a detected threshold region overlaps its passband. This is sampled occupancy, not
 continuous-time occupancy. Counters do not advance while scanning is off or when a
-window has unreliable references or truncated/rejected detections. Manual channels
+channel's passband has unreliable references, the global reference is unavailable,
+or detections are truncated/rejected. An unrelated contaminated spectral region
+does not pause a clean channel. Manual channels
 remain open until closed. A channel opened from a candidate can optionally close
 after a configurable number of consecutive reliable windows without that candidate;
 zero disables expiry. The exact candidate ID is used, never a replacement ID. Scan

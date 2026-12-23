@@ -43,6 +43,40 @@ class ChannelExtractorTest {
         }
     }
 
+    @Test void symmetricRingMatchesIndependentDirectConvolutionOnComplexNoise() {
+        int taps = 127, factor = 4, count = 2048;
+        double rate = 8000, offset = -1200, cutoff = 600;
+        double[] h = new double[taps];
+        double sum = 0;
+        for (int k = 0; k < taps; k++) {
+            int d = k - taps / 2;
+            double sinc = d == 0 ? 2 * cutoff / rate : Math.sin(2 * Math.PI * cutoff / rate * d) / (Math.PI * d);
+            h[k] = sinc * (0.42 - 0.5 * Math.cos(2 * Math.PI * k / (taps - 1))
+                    + 0.08 * Math.cos(4 * Math.PI * k / (taps - 1)));
+            sum += h[k];
+        }
+        for (int k = 0; k < taps; k++) h[k] /= sum;
+        var random = new java.util.Random(97114);
+        float[] iq = new float[count * 2];
+        for (int n = 0; n < iq.length; n++) iq[n] = (float) (0.3 * random.nextGaussian());
+        var output = new ChannelExtractor(rate, offset, factor, cutoff, taps)
+                .process(new ComplexSampleBlock(iq, count, 0, 0, rate));
+        double maxError = 0;
+        for (int n = 0; n < count; n += factor) {
+            double expectedI = 0, expectedQ = 0;
+            for (int k = 0; k < taps && k <= n; k++) {
+                int sample = n - k;
+                double phase = -2 * Math.PI * offset * sample / rate;
+                double c = Math.cos(phase), s = Math.sin(phase);
+                expectedI += h[k] * (iq[2*sample] * c - iq[2*sample+1] * s);
+                expectedQ += h[k] * (iq[2*sample] * s + iq[2*sample+1] * c);
+            }
+            maxError = Math.max(maxError, Math.hypot(output.i(n / factor) - expectedI, output.q(n / factor) - expectedQ));
+        }
+        System.out.printf(java.util.Locale.ROOT, "Direct complex convolution max error=%.9g%n", maxError);
+        assertTrue(maxError < 1e-6, "Independent direct convolution error " + maxError);
+    }
+
     @Test void rejectsAliasingToneForDeclaredTestFilter() {
         var result = new ChannelExtractor(8000, 0, 4, 600, 127).process(tone(0, 4096, 1600));
         double power = 0;
@@ -116,6 +150,22 @@ class ChannelExtractorTest {
                 assertTrue(aliasPower < 1e-6, "alias factor " + factor + " offset " + offset + ": " + aliasPower);
             }
         }
+    }
+
+    @Test void referenceTwoMspsChannelMeetsDensePassAndStopSweep() {
+        double rate = 2_000_000, pass = 12_500, stop = 28_125;
+        var filter = new ChannelExtractor(rate, 200_000, 32, (pass + stop) / 2, 1025);
+        double minimum = 1, maximum = 0, maximumStop = 0;
+        for (int n = 0; n <= 2048; n++) {
+            double gain = filter.filterMagnitude(pass * n / 2048);
+            minimum = Math.min(minimum, gain); maximum = Math.max(maximum, gain);
+        }
+        for (int n = 0; n <= 4096; n++)
+            maximumStop = Math.max(maximumStop, filter.filterMagnitude(stop + (rate / 2 - stop) * n / 4096));
+        System.out.printf(java.util.Locale.ROOT, "2 Msps reference filter: pass=%.5f..%.5f dB; max stop=%.5f dB%n",
+                20 * Math.log10(minimum), 20 * Math.log10(maximum), 20 * Math.log10(maximumStop));
+        assertTrue(minimum >= Math.pow(10, -0.5 / 20) && maximum <= Math.pow(10, 0.5 / 20));
+        assertTrue(maximumStop <= 0.001);
     }
 
     @Test void retunePreservesMixerPhaseAndStartsNewFilterTransient() {

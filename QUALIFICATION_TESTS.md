@@ -1,5 +1,12 @@
 # Qualification test record
 
+## 2026-12-23: expanded synthetic qualification
+
+See [`qualification/signal-analysis/PHASE1_SYNTHETIC_20261223.md`](qualification/signal-analysis/PHASE1_SYNTHETIC_20261223.md)
+for the current gate-by-gate evidence, fixes, commands, synthetic performance
+results and remaining work. This newer assessment supersedes earlier status
+interpretations below. Full qualification has not been achieved.
+
 ## 2026-12-23: Phase 1 scope decisions and implementation
 
 The decisions in §5.0 of `Analyser_Implementation_Prompt.md` supersede the

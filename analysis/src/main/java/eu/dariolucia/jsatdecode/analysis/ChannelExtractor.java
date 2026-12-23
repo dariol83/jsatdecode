@@ -42,8 +42,10 @@ public final class ChannelExtractor {
         double phaseStep = -2 * Math.PI * offset / sampleRate;
         rotationI = Math.cos(phaseStep); rotationQ = Math.sin(phaseStep);
         taps = new double[tapCount];
-        historyI = new double[tapCount];
-        historyQ = new double[tapCount];
+        // Duplicate the ring so a convolution reads a contiguous history without
+        // a wrap branch for every tap. The FIR is symmetric about its centre.
+        historyI = new double[tapCount * 2];
+        historyQ = new double[tapCount * 2];
         int middle = tapCount / 2;
         double normalized = cutoffHz / sampleRate, sum = 0;
         for (int n = 0; n < tapCount; n++) {
@@ -119,15 +121,20 @@ public final class ChannelExtractor {
         int written = 0;
         for (int n = 0; n < count; n++) {
             double i = input.i(n), q = input.q(n);
-            historyI[position] = i * oscillatorI - q * oscillatorQ;
-            historyQ[position] = i * oscillatorQ + q * oscillatorI;
+            double mixedI = i * oscillatorI - q * oscillatorQ;
+            double mixedQ = i * oscillatorQ + q * oscillatorI;
+            historyI[position] = historyI[position + taps.length] = mixedI;
+            historyQ[position] = historyQ[position + taps.length] = mixedQ;
             if (outputPhase == 0) {
                 double oi = 0, oq = 0;
-                for (int k = 0, p = position; k < taps.length; k++) {
-                    oi += taps[k] * historyI[p];
-                    oq += taps[k] * historyQ[p];
-                    if (--p < 0) p = taps.length - 1;
+                int base = position + taps.length, middle = taps.length / 2;
+                for (int k = 0; k < middle; k++) {
+                    int newest = base - k, oldest = base - (taps.length - 1 - k);
+                    oi += taps[k] * (historyI[newest] + historyI[oldest]);
+                    oq += taps[k] * (historyQ[newest] + historyQ[oldest]);
                 }
+                oi += taps[middle] * historyI[base - middle];
+                oq += taps[middle] * historyQ[base - middle];
                 output[2 * written] = (float) oi;
                 output[2 * written++ + 1] = (float) oq;
             }
