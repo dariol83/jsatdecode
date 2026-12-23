@@ -1,5 +1,30 @@
 # Qualification test record
 
+## 2026-12-23: bounded tracker replacement regression
+
+- Starting revision `51a254c8060b6795d38c8287fff94e2bd44c96d7`, clean
+  `analyser` checkout; Linux x86-64, Temurin 25.0.5.1 and Maven 3.9.11.
+- Starting revision: `mvn clean verify` exited 0. HackRF's hardware test and
+  two Inspector desktop tests were skipped; this was a headless environment.
+- When the track limit was reached, an expiring track occupied its slot until
+  after unmatched detections had been rejected. Matching now reserves existing
+  tracks before retiring expired tracks, then admits new detections into freed
+  slots in detector order. A lost track and its replacement can both appear in
+  one result. Unexpired and matched tracks are not displaced.
+- `mvn -o -pl analysis -am test` exited 0: 44 analysis JUnit tests, no failures
+  or skips. New checks cover expiry/replacement, protection of a match that
+  follows a stronger unmatched detection, and a deterministic two-window IQ
+  sequence switching from 100 Hz to 200 Hz at 1024 samples/s. The latter uses
+  a fixed noise seed and exercises the FFT, detector and tracker together.
+- After the change, `mvn -o clean verify` exited 0 for the full reactor,
+  including integration and deployment. The same HackRF hardware test and two
+  Inspector desktop tests were skipped. This is a regression-build result,
+  not Phase 1 acceptance.
+- This change does not complete Phase 1. The gate statuses below remain in
+  effect: the broader detection and lifecycle matrices, desktop and live
+  performance, and independently referenced real-signal qualification have
+  not been completed in this environment. No Phase 2 work was started.
+
 ## 2026-12-22: Phase 1 scanner integration and channel preview
 
 - Working revision: baseline `c988a3e` on branch `analyser`, plus uncommitted

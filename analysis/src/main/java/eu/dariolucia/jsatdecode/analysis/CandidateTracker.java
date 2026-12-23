@@ -36,6 +36,8 @@ public final class CandidateTracker {
      * are stale and are emitted once as lost after the configured hold.
      * Tentative tracks are discarded on their first miss. When capacity is
      * exhausted new regions are rejected and counted in the returned snapshot.
+     * Existing matches are reserved first; tracks that expire on this update
+     * release their slots before unmatched regions are considered.
      * @param sampleIndex first input sample of this observation
      * @param detection detector output, capped by its configured region limit
      * @return immutable published tracks and count of capacity-rejected regions
@@ -45,7 +47,7 @@ public final class CandidateTracker {
         if (sampleIndex < 0 || observed && sampleIndex <= previousIndex)
             throw new IllegalArgumentException("Observation indices must increase");
         for (MutableTrack track : tracks) track.matched = false;
-        int rejected = 0;
+        List<SpectralDetector.Region> unmatched = new ArrayList<>();
         for (SpectralDetector.Region region : detection.regions()) {
             MutableTrack nearest = null;
             double best = maxDistanceHz;
@@ -59,9 +61,8 @@ public final class CandidateTracker {
                 }
             }
             if (nearest == null) {
-                if (tracks.size() >= maxTracks) { rejected++; continue; }
-                nearest = new MutableTrack(nextId++, region, sampleIndex);
-                tracks.add(nearest);
+                unmatched.add(region);
+                continue;
             } else {
                 nearest.region = region;
                 nearest.hits = nearest.misses == 0 ? Math.min(100, nearest.hits + 1) : 1;
@@ -85,6 +86,20 @@ public final class CandidateTracker {
                 } else result.add(track.snapshot(Status.STALE));
             } else if (track.published) result.add(track.snapshot(Status.TRACKED));
             else if (track.hits >= persistence) {
+                track.published = true;
+                result.add(track.snapshot(Status.NEW));
+            }
+        }
+        int rejected = 0;
+        for (SpectralDetector.Region region : unmatched) {
+            if (tracks.size() >= maxTracks) { rejected++; continue; }
+            MutableTrack track = new MutableTrack(nextId++, region, sampleIndex);
+            track.matched = true;
+            track.observedWindows = 1;
+            track.detectedWindows = 1;
+            track.lastEvaluated = sampleIndex;
+            tracks.add(track);
+            if (persistence == 1) {
                 track.published = true;
                 result.add(track.snapshot(Status.NEW));
             }

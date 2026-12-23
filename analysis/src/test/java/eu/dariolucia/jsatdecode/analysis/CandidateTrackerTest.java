@@ -47,6 +47,27 @@ class CandidateTrackerTest {
                 .filter(t -> t.status() != CandidateTracker.Status.LOST).toList());
     }
 
+    @Test void expiredTrackDoesNotBlockNewSignalInSameObservation() {
+        var tracker = new CandidateTracker(2, 1, 0, 1);
+        long oldId = tracker.update(0, detection(10)).tracks().getFirst().id();
+        var next = tracker.update(1, detection(30));
+        assertEquals(0, next.rejectedRegions());
+        assertEquals(2, next.tracks().size());
+        assertTrue(next.tracks().stream().anyMatch(t -> t.id() == oldId && t.status() == CandidateTracker.Status.LOST));
+        assertTrue(next.tracks().stream().anyMatch(t -> t.id() != oldId && t.status() == CandidateTracker.Status.NEW
+                && t.region().centerOffsetHz() == 30));
+    }
+
+    @Test void replacementDoesNotEvictAStillMatchedTrack() {
+        var tracker = new CandidateTracker(2, 1, 0, 1);
+        long id = tracker.update(0, detection(10)).tracks().getFirst().id();
+        var next = tracker.update(1, detection(30, 10));
+        assertEquals(1, next.rejectedRegions());
+        assertEquals(1, next.tracks().size());
+        assertEquals(id, next.tracks().getFirst().id());
+        assertEquals(CandidateTracker.Status.TRACKED, next.tracks().getFirst().status());
+    }
+
     @Test void overlappingNarrowAndCoarseRegionsDoNotExchangeIdentityWhenPowerOrderChanges() {
         var tracker = new CandidateTracker(4, 1, 1, 8);
         var narrow = new SpectralDetector.Region(0, 0, 2, 10, 4, 5, false, SpectralDetector.Method.LOCAL_MEDIAN);

@@ -94,4 +94,27 @@ class PhaseOneReferenceTest {
         assertEquals(2, region.thresholdWidthHz());
         assertTrue(region.peakOffsetHz() == 120 || region.peakOffsetHz() == 121);
     }
+
+    @Test void newSyntheticCarrierReplacesExpiredTrackAtCapacity() {
+        int size = 1024;
+        float[] iq = new float[size * 4];
+        Random random = new Random(46381);
+        for (int n = 0; n < size * 2; n++) {
+            double frequency = n < size ? 100 : 200;
+            double phase = 2 * Math.PI * frequency * n / size;
+            iq[2 * n] = (float) (Math.cos(phase) + 0.02 * random.nextGaussian());
+            iq[2 * n + 1] = (float) (Math.sin(phase) + 0.02 * random.nextGaussian());
+        }
+        var scanner = new StreamingScanner(size, size, WindowFunction.RECTANGULAR,
+                new SpectralDetector(32, 3, 25, 1, 16), new CandidateTracker(4, 1, 0, 1));
+        var windows = scanner.accept(new ComplexSampleBlock(iq, size * 2, 0, 0, size)).observations();
+        var first = windows.get(0).tracks().tracks().getFirst();
+        var second = windows.get(1).tracks();
+        assertEquals(0, second.rejectedRegions());
+        assertEquals(2, second.tracks().size());
+        assertTrue(second.tracks().stream().anyMatch(t -> t.id() == first.id() && t.status() == CandidateTracker.Status.LOST));
+        var replacement = second.tracks().stream().filter(t -> t.status() == CandidateTracker.Status.NEW).findFirst().orElseThrow();
+        assertNotEquals(first.id(), replacement.id());
+        assertEquals(200, replacement.region().centerOffsetHz(), 2);
+    }
 }
