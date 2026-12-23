@@ -51,6 +51,11 @@ public final class InspectorWindowDesktopTest {
                         "Software decimation is not in its own group");
                 check(factor.isEnabled(), "Software decimation disabled while disconnected");
                 check(!button(window, "Start scanner").isEnabled(), "Scanner enabled while disconnected");
+                AbstractButton noiseModel = button(window, "Assume flat Gaussian noise for SNR estimate");
+                check(!noiseModel.isSelected(), "Gaussian SNR assumption should be off by default");
+                noiseModel.doClick();
+                check(noiseModel.isSelected(), "Gaussian SNR assumption did not enable");
+                noiseModel.doClick();
                 check(button(window, "Scanner settings...").isEnabled(), "Scanner settings unavailable while idle");
                 check(!button(window, "Open channel...").isEnabled(), "Channel opening enabled while disconnected");
                 factor.setSelectedItem(2);
@@ -162,6 +167,9 @@ public final class InspectorWindowDesktopTest {
                         11, 0, 0, 0, 2000, WindowFunction.HANN, channelPower));
                 button(window, "Reset selected channel").doClick();
                 check(actions.resetChannel == 11, "Selected channel reset action missing");
+                editChannelOffset(window, "1500");
+                check(actions.retunedChannel == 11 && actions.retunedOffset == 1500,
+                        "Selected channel retune action or offset missing");
                 check(button(window, "Stop selected channel").isEnabled(), "Channel stop disabled while active");
                 button(window, "Stop selected channel").doClick();
                 check(actions.stoppedChannel == 11, "Selected channel stop action missing");
@@ -317,6 +325,27 @@ public final class InspectorWindowDesktopTest {
         if (failure.get() != null) throw new AssertionError("Scanner settings dialog failed", failure.get());
     }
 
+    private static void editChannelOffset(InspectorWindow window, String offset) {
+        AtomicReference<Throwable> failure = new AtomicReference<>();
+        Timer timer = new Timer(100, event -> {
+            JDialog dialog = java.util.Arrays.stream(Window.getWindows())
+                    .filter(value -> value instanceof JDialog d && d.isShowing())
+                    .map(value -> (JDialog) value).findFirst().orElse(null);
+            if (dialog == null) return;
+            ((Timer) event.getSource()).stop();
+            try {
+                JTextField field = descendants(dialog).stream().filter(JTextField.class::isInstance)
+                        .map(JTextField.class::cast).findFirst().orElseThrow();
+                field.setText(offset);
+                button(dialog, "OK").doClick();
+            } catch (Throwable e) { failure.set(e); dialog.dispose(); }
+        });
+        timer.start();
+        try { button(window, "Change selected channel offset...").doClick(); }
+        finally { timer.stop(); }
+        if (failure.get() != null) throw new AssertionError("Channel retune dialog failed", failure.get());
+    }
+
     private static AbstractButton button(Container root, String text) {
         for (Component component : descendants(root))
             if (component instanceof AbstractButton button && text.equals(button.getText())) return button;
@@ -339,7 +368,8 @@ public final class InspectorWindowDesktopTest {
     private static final class FakeActions implements InspectorWindow.Actions {
         final CountDownLatch fftChanged = new CountDownLatch(1);
         int connections, disconnections, recordings, stops, tests, updates, scannerStarts, scannerStops;
-        long stoppedChannel = -1, resetChannel = -1;
+        long stoppedChannel = -1, resetChannel = -1, retunedChannel = -1;
+        double retunedOffset;
         InspectorSettings connectedSettings, fftSettings, recordedSettings, closedSettings;
         eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings scannerSettings;
 
@@ -362,6 +392,7 @@ public final class InspectorWindowDesktopTest {
         @Override public void changeDiscoverySettings(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings settings) { scannerSettings = settings; }
         @Override public void closeChannel(long id) { stoppedChannel = id; }
         @Override public void resetChannel(long id) { resetChannel = id; }
+        @Override public void retuneChannel(long id, double offsetHz) { retunedChannel = id; retunedOffset = offsetHz; }
         @Override
         public void close(InspectorSettings settings) { closedSettings = settings; }
     }

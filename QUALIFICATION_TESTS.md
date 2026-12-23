@@ -1,5 +1,22 @@
 # Qualification test record
 
+## 2026-12-23: synthetic receiver and graphical verification
+
+- Revision `efe9ed07c03347c8730caad079685e1e11925a63`, Linux x86-64,
+  Temurin 25.0.5.1 and Maven 3.9.11. The synthetic local-IIOD receiver
+  comparison passed for both CF32 and CS16 with scanning off and on, checking
+  the independently generated recorder bytes and scanner input acceptance.
+- A dummy Xorg display over local TCP was run in the test process namespace;
+  `mvn -o -pl inspector -am verify` exited 0 with all 39 Inspector JUnit tests,
+  including both `DiscoveryLifecycleDesktopTest` tests, executed without skips.
+  The separate HackRF hardware-dependent test remained skipped.
+- On the same kind of virtual display, the optional `InspectorWindowDesktopTest`,
+  `InspectorApplicationDesktopTest` and `DropSampleTestDesktopTest` main classes
+  all exited 0. The window smoke was extended and rerun to exercise the channel
+  retune dialog and the off-by-default Gaussian-noise option. These checks cover
+  rendering, controls, settings, lifecycle, modal cancellation and sorting; they
+  do not establish live hardware or sustained-load responsiveness.
+
 ## 2026-12-23: synthetic matrix and candidate lifecycle
 
 - Starting revision `88d9e7af41e2a23eaab61f8523b479058f6fb129` on
