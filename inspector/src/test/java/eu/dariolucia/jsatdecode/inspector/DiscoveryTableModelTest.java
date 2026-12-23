@@ -20,8 +20,68 @@ class DiscoveryTableModelTest {
         model.setCandidates(List.of(suspect));
         assertEquals("LOCAL_MEDIAN suspect: DC", model.getValueAt(0, 5));
         assertEquals("3 / 4", model.getValueAt(0, 6));
+        assertEquals(Double.class, model.getColumnClass(7));
+        assertEquals(0.75, model.getValueAt(0, 7));
+        assertEquals("intermittent detections", model.getValueAt(0, 8));
         model.setCandidates(List.of(second, first));
         assertEquals(1, model.rowForId(7));
         assertEquals(3, model.idAt(0));
+        assertNull(model.getValueAt(0, 7));
+    }
+
+    @Test void marksOverlappingCandidatesWithoutLinkingTouchingOrLostRegions() {
+        var model = new DiscoveryTableModel();
+        var wide = new SignalScannerFactory.Candidate(1, "TRACKED", 0, 0, 20, 1, false, "GLOBAL_COARSE", 0, -10, 10);
+        var narrow = new SignalScannerFactory.Candidate(2, "NEW", 4, 4, 2, 1, false, "LOCAL_MEDIAN", 0, 3, 5);
+        var touching = new SignalScannerFactory.Candidate(3, "NEW", 11, 11, 2, 1, false, "LOCAL_MEDIAN", 0, 10, 12);
+        var lost = new SignalScannerFactory.Candidate(4, "LOST", 0, 0, 2, 1, false, "LOCAL_MEDIAN", 0, -1, 1);
+        model.setCandidates(List.of(wide, narrow, touching, lost));
+        assertEquals("GLOBAL_COARSE overlap: 2", model.getValueAt(0, 5));
+        assertEquals("LOCAL_MEDIAN overlap: 1", model.getValueAt(1, 5));
+        assertEquals("LOCAL_MEDIAN", model.getValueAt(2, 5));
+        assertEquals("LOCAL_MEDIAN", model.getValueAt(3, 5));
+    }
+
+    @Test void boundsOverlapLabelsForDenseSpectra() {
+        var rows = new java.util.ArrayList<SignalScannerFactory.Candidate>();
+        for (int id = 1; id <= 7; id++) rows.add(new SignalScannerFactory.Candidate(id, "TRACKED", 0, 0, 2, 1, false,
+                "LOCAL_MEDIAN", 0, -1, 1));
+        var model = new DiscoveryTableModel();
+        model.setCandidates(rows);
+        assertEquals("LOCAL_MEDIAN overlap: 2, 3, 4, 5 (+2 more)", model.getValueAt(0, 5));
+    }
+
+    @Test void activityDescriptionsReflectOnlyObservedWindows() {
+        var single = new SignalScannerFactory.TrackEvidence(0, 0, 1, 1);
+        var continuous = new SignalScannerFactory.TrackEvidence(0, 10, 4, 4);
+        var intermittent = new SignalScannerFactory.TrackEvidence(0, 10, 4, 3);
+        assertEquals(SignalScannerFactory.SampledActivity.INSUFFICIENT, single.sampledActivity());
+        assertEquals(SignalScannerFactory.SampledActivity.DETECTED_EVERY_WINDOW, continuous.sampledActivity());
+        assertEquals(SignalScannerFactory.SampledActivity.INTERMITTENT, intermittent.sampledActivity());
+    }
+
+    @Test void displaysDistinctLocalReferenceMeasurements() {
+        var model = new DiscoveryTableModel();
+        model.setCandidates(List.of(new SignalScannerFactory.Candidate(1, "NEW", 0, 0, 2, 1, false,
+                "LOCAL_MEDIAN", 0, -1, 1, List.of(), null, 31.0, 24.0, List.of("POSSIBLE_MERGE"))));
+        assertEquals(Double.class, model.getColumnClass(9));
+        assertEquals(31.0, model.getValueAt(0, 9));
+        assertEquals(24.0, model.getValueAt(0, 10));
+        assertEquals("LOCAL_MEDIAN POSSIBLE_MERGE", model.getValueAt(0, 5));
+        assertNull(model.getValueAt(0, 11));
+        model.setGaussianNoiseAssumed(true);
+        double expected = 10 * Math.log10(Math.log(2) * (1 + Math.pow(10, 2.4)) - 1);
+        assertEquals(expected, (Double) model.getValueAt(0, 11), 1e-10);
+        model.setGaussianNoiseAssumed(false);
+        assertNull(model.getValueAt(0, 11));
+    }
+
+    @Test void displaysSymmetryAsTentativeGeometry() {
+        var model = new DiscoveryTableModel();
+        model.setCandidates(List.of(
+                new SignalScannerFactory.Candidate(1, "TRACKED", -10, -10, 2, 1, false, "LOCAL_MEDIAN", 0, -11, -9),
+                new SignalScannerFactory.Candidate(2, "TRACKED", 0, 0, 2, 1, false, "LOCAL_MEDIAN", 0, -1, 1),
+                new SignalScannerFactory.Candidate(3, "TRACKED", 10, 10, 2, 1, false, "LOCAL_MEDIAN", 0, 9, 11)));
+        assertEquals("LOCAL_MEDIAN possible symmetry: 1/2/3", model.getValueAt(1, 5));
     }
 }

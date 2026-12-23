@@ -54,4 +54,22 @@ class DiscoveryProvidersTest {
         assertEquals(65, result.problems().size());
         assertTrue(result.problems().stream().anyMatch(problem -> problem.contains("limited to 64")));
     }
+
+    @Test void cancellationDoesNotReturnPartialDiscoveryOrClearInterrupt() {
+        var iterator = new java.util.Iterator<SignalScannerFactory>() {
+            int position;
+            @Override public boolean hasNext() { return position < 2; }
+            @Override public SignalScannerFactory next() {
+                if (position++ == 0) return provider("valid", 1);
+                Thread.currentThread().interrupt();
+                return provider("cancelled", 1);
+            }
+        };
+        try {
+            assertThrows(java.util.concurrent.CancellationException.class, () -> DiscoveryProviders.collect(iterator));
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            Thread.interrupted();
+        }
+    }
 }

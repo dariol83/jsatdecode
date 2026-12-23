@@ -41,6 +41,7 @@ final class InspectorWindow extends JFrame {
         default void openChannels(List<Double> offsets, double bandwidthHz) { }
         default void closeChannel(long id) { }
         default void resetChannel(long id) { }
+        default void retuneChannel(long id, double offsetHz) { }
         default void exportChannel(long id, Path path) { }
         void close(InspectorSettings settings);
     }
@@ -75,11 +76,13 @@ final class InspectorWindow extends JFrame {
     private final DiscoveryTableModel discoveryModel = new DiscoveryTableModel();
     private final JTable discoveryTable = new JTable(discoveryModel);
     private final JCheckBox discoveryOverlay = new JCheckBox("Show candidate overlay", true);
+    private final JCheckBox gaussianNoiseAssumed = new JCheckBox("Assume flat Gaussian noise for SNR estimate", false);
     private List<SignalScannerFactory.Candidate> discoveryCandidates = List.of();
     private final JLabel discoveryStatus = new JLabel("Scanner off");
     private final JButton openChannel = new JButton("Open channel...");
     private final JButton closeChannel = new JButton("Stop selected channel");
     private final JButton resetChannel = new JButton("Reset selected channel");
+    private final JButton retuneChannel = new JButton("Change selected channel offset...");
     private final JButton exportChannel = new JButton("Export selected channel...");
     private final ChannelTableModel channelModel = new ChannelTableModel();
     private final JTable channelTable = new JTable(channelModel);
@@ -243,6 +246,19 @@ final class InspectorWindow extends JFrame {
         resetChannel.addActionListener(event -> {
             int row = channelTable.getSelectedRow();
             if (row >= 0) actions.resetChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)));
+        });
+        retuneChannel.addActionListener(event -> {
+            int row = channelTable.getSelectedRow();
+            if (row < 0) { inputError(new IllegalArgumentException("Select a channel first")); return; }
+            int modelRow = channelTable.convertRowIndexToModel(row);
+            String value = JOptionPane.showInputDialog(this, "New channel offset from input centre (Hz):",
+                    channelModel.getValueAt(modelRow, 1).toString());
+            if (value == null) return;
+            try {
+                double offset = Double.parseDouble(value.trim());
+                if (!Double.isFinite(offset)) throw new IllegalArgumentException("Offset must be finite");
+                actions.retuneChannel(channelModel.idAt(modelRow), offset);
+            } catch (IllegalArgumentException e) { inputError(e); }
         });
         exportChannel.addActionListener(event -> {
             int row = channelTable.getSelectedRow();
@@ -561,7 +577,11 @@ final class InspectorWindow extends JFrame {
         discoveryTable.setAutoCreateRowSorter(true);
         discoveryTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         discoveryTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        discoveryTable.setToolTipText("Threshold width is not a calibrated occupied bandwidth; offset is relative to input centre.");
+        discoveryTable.setToolTipText("Threshold width is not a calibrated occupied bandwidth; offset is relative to input centre. "
+                + "Overlap flags indicate intersecting detected regions, not a confirmed signal relationship. "
+                + "Observed fraction counts sampled FFT windows, not continuous-time duty cycle. "
+                + "Local-median ratios are relative detector measurements, not calibrated SNR. "
+                + "Possible symmetry is geometric only; it does not identify a carrier or related transmitter.");
         JScrollPane table = new JScrollPane(discoveryTable);
         table.setPreferredSize(new Dimension(275, 130));
         fullRow(panel, 0, discovery);
@@ -583,6 +603,11 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 10, channelDrops);
         fullRow(panel, 11, channelSpectrum);
         fullRow(panel, 12, discoverySettings);
+        gaussianNoiseAssumed.setToolTipText("Opt in only for locally flat Gaussian noise with uncontaminated references. "
+                + "The estimate covers threshold bins only and can be biased by detection and correlated bins.");
+        gaussianNoiseAssumed.addActionListener(event -> discoveryModel.setGaussianNoiseAssumed(gaussianNoiseAssumed.isSelected()));
+        fullRow(panel, 13, gaussianNoiseAssumed);
+        fullRow(panel, 14, retuneChannel);
         return panel;
     }
 
@@ -793,6 +818,7 @@ final class InspectorWindow extends JFrame {
         closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
         resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
         exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
+        retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
         boolean folderEnabled = !storing && !recordingBusy && !closing && !testing;
         storageFolder.setEnabled(folderEnabled);
         storageFormat.setEnabled(folderEnabled);

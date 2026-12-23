@@ -153,6 +153,8 @@ public final class ScannerIngress implements AutoCloseable {
     public boolean closeChannel(long id) { return command(bank -> bank.remove(id), ignored -> value -> { }); }
     /** Resets one channel on the worker; called by a management thread. */
     public boolean resetChannel(long id) { return command(bank -> bank.resetChannel(id), ignored -> value -> { }); }
+    /** Retunes one channel on the worker; called by a management thread. */
+    public boolean retuneChannel(long id, double offsetHz) { return command(bank -> bank.retuneChannel(id, offsetHz), ignored -> value -> { }); }
     /** Returns the latest immutable status list. */
     public List<ChannelBank.Status> channels() { return channelStatuses.get(); }
     /** Copies retained IQ on the worker; called by a management thread. */

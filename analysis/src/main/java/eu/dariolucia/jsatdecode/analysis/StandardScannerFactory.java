@@ -75,6 +75,7 @@ public final class StandardScannerFactory implements SignalScannerFactory {
         }
         @Override public boolean closeChannel(long id) { return ingress.closeChannel(id); }
         @Override public boolean resetChannel(long id) { return ingress.resetChannel(id); }
+        @Override public boolean retuneChannel(long id, double offsetHz) { return ingress.retuneChannel(id, offsetHz); }
         @Override public List<ChannelStatus> channels() {
             return ingress.channels().stream().map(status -> {
                 var c = status.config();
@@ -107,10 +108,14 @@ public final class StandardScannerFactory implements SignalScannerFactory {
                 double upper = (region.lastBin() - fftSize / 2.0 + 0.5) * spacing;
                 var suspect = masks.stream().filter(mask -> lower < mask.upperHz() && upper > mask.lowerHz())
                         .map(FrequencyMask::label).toList();
+                var quality = new java.util.ArrayList<>(track.qualityFlags());
+                if (region.method() == SpectralDetector.Method.LOCAL_MEDIAN && region.excessToLocalMedianDb() == null)
+                    quality.add("NOISE_REFERENCE_SUSPECT");
                 return new Candidate(track.id(), track.status().name(), region.centerOffsetHz(), region.peakOffsetHz(),
                         region.thresholdWidthHz(), region.excessPower(), region.touchesEdge(), region.method().name(), track.lastSeenSample(),
                         lower, upper, suspect, new TrackEvidence(track.firstSeenSample(), track.lastEvaluatedSample(),
-                                track.observedWindows(), track.detectedWindows()));
+                                track.observedWindows(), track.detectedWindows()), region.peakToLocalMedianDb(), region.excessToLocalMedianDb(),
+                        quality);
             }).toList();
             return new Snapshot(observation.firstSample(), observation.timestampNanos(), observation.generation(), batch.gap(),
                     detection.unreliableBins(), detection.totalRegions() - detection.regions().size()

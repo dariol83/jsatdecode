@@ -93,4 +93,66 @@ class ChannelExtractorTest {
         }
         assertTrue(maximumError < 1e-5, "NCO drift exceeded tolerance: " + maximumError);
     }
+
+    @Test void decimationFactorsRejectTonesThatWouldAliasIntoPassband() {
+        for (int factor : new int[]{2, 4, 8}) {
+            double outputRate = 8000.0 / factor;
+            double cutoff = outputRate * 0.30;
+            for (int offset : new int[]{-1000, 1000}) {
+                double wanted = outputRate * 0.10;
+                var pass = new ChannelExtractor(8000, offset, factor, cutoff, 511)
+                        .process(tone(0, 8192, offset + wanted));
+                var alias = new ChannelExtractor(8000, offset, factor, cutoff, 511)
+                        .process(tone(0, 8192, offset + outputRate - wanted));
+                double passPower = 0, aliasPower = 0;
+                int first = Math.max(pass.transientSamples(), alias.transientSamples());
+                for (int n = first; n < pass.size(); n++) {
+                    passPower += pass.i(n) * pass.i(n) + pass.q(n) * pass.q(n);
+                    aliasPower += alias.i(n) * alias.i(n) + alias.q(n) * alias.q(n);
+                }
+                passPower /= pass.size() - first;
+                aliasPower /= alias.size() - first;
+                assertEquals(1, passPower, 0.06, "factor " + factor + " offset " + offset);
+                assertTrue(aliasPower < 1e-6, "alias factor " + factor + " offset " + offset + ": " + aliasPower);
+            }
+        }
+    }
+
+    @Test void retunePreservesMixerPhaseAndStartsNewFilterTransient() {
+        int firstCount = 1001, secondCount = 4096;
+        var extractor = new ChannelExtractor(8000, 1000, 4, 600, 127);
+        extractor.process(tone(0, firstCount, 1000));
+        extractor.retuneOffset(1500);
+        float[] iq = new float[secondCount * 2];
+        for (int n = 0; n < secondCount; n++) {
+            double phase = 2 * Math.PI * (1000.0 * firstCount + 1500.0 * n) / 8000;
+            iq[2*n] = (float) Math.cos(phase); iq[2*n+1] = (float) Math.sin(phase);
+        }
+        var output = extractor.process(new ComplexSampleBlock(iq, secondCount, firstCount, 0, 8000));
+        assertEquals(firstCount, output.firstInputIndex());
+        assertEquals(32, output.transientSamples());
+        assertEquals(1500, output.offsetHz());
+        assertEquals(1, output.i(output.size()-1), 1e-5);
+        assertEquals(0, output.q(output.size()-1), 1e-5);
+        var partitioned = new ChannelExtractor(8000, 1000, 4, 600, 127);
+        partitioned.process(tone(0, firstCount, 1000));
+        partitioned.retuneOffset(1500);
+        int written = 0, transientCount = 0;
+        for (int start = 0; start < secondCount;) {
+            int count = Math.min(37, secondCount - start);
+            float[] part = java.util.Arrays.copyOfRange(iq, 2 * start, 2 * (start + count));
+            var actual = partitioned.process(new ComplexSampleBlock(part, count, firstCount + start, 0, 8000));
+            transientCount += actual.transientSamples();
+            for (int n = 0; n < actual.size(); n++) {
+                assertEquals(output.firstInputIndex() + written * 4L, actual.firstInputIndex() + n * 4L);
+                assertEquals(output.i(written), actual.i(n), 0);
+                assertEquals(output.q(written++), actual.q(n), 0);
+            }
+            start += count;
+        }
+        assertEquals(output.size(), written);
+        assertEquals(output.transientSamples(), transientCount);
+        assertThrows(IllegalArgumentException.class, () -> extractor.retuneOffset(Double.NaN));
+        assertThrows(IllegalArgumentException.class, () -> extractor.retuneOffset(3500));
+    }
 }

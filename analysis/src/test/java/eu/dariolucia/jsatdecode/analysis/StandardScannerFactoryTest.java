@@ -33,6 +33,12 @@ class StandardScannerFactoryTest {
             assertEquals("NEW", snapshot.candidates().getFirst().status());
             assertEquals(2, snapshot.candidates().getFirst().evidence().observedWindows());
             assertEquals(2, snapshot.candidates().getFirst().evidence().detectedWindows());
+            assertNotNull(snapshot.candidates().getFirst().peakToLocalMedianDb());
+            assertNotNull(snapshot.candidates().getFirst().excessToLocalMedianDb());
+            assertTrue(snapshot.candidates().getFirst().peakToLocalMedianDb() > 25);
+            Double snr = snapshot.candidates().getFirst().estimatedSnrAssumingGaussianNoiseDb();
+            assertNotNull(snr);
+            assertTrue(snr > 50 && snr < 75, "Gaussian-model threshold-band SNR: " + snr);
         }
         assertThrows(IllegalArgumentException.class, () -> factory.open(Double.NaN));
         try (var session = factory.open(8192)) {
@@ -40,6 +46,33 @@ class StandardScannerFactoryTest {
             assertFalse(session.offer(new ComplexSampleBlock(new float[oversized * 2], oversized, 0, 0, 8192)));
             assertEquals(1, session.dropCounts().total());
             assertEquals(1, session.dropCounts().budgetOrSize());
+        }
+    }
+
+    @Test void suspectBroadReferenceIsExposedWithoutSnr() {
+        int size = 4096;
+        double[] i = new double[size], q = new double[size];
+        Random random = new Random(77201);
+        for (int bin = 0; bin < size; bin++) {
+            double scale = bin >= 128 && bin < 768 ? 8 : 1;
+            i[bin] = scale * random.nextGaussian(); q[bin] = scale * random.nextGaussian();
+        }
+        i[400] += 20000;
+        new eu.dariolucia.jsatdecode.dsp.fft.ComplexFft(size).inverse(i, q);
+        float[] iq = new float[size * 2];
+        for (int n = 0; n < size; n++) { iq[2*n] = (float)i[n]; iq[2*n+1] = (float)q[n]; }
+        var settings = new SignalScannerFactory.ScannerSettings(size, size, 25, 1, 1, 1, 32);
+        try (var session = new StandardScannerFactory().open(size, settings)) {
+            assertTrue(session.offer(new ComplexSampleBlock(iq, size, 0, 0, size)));
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                while (session.latest() == null && session.failure() == null) Thread.sleep(5);
+            });
+            assertNull(session.failure());
+            var candidate = session.latest().candidates().stream().filter(c -> c.method().equals("LOCAL_MEDIAN")
+                    && Math.abs(c.peakOffsetHz() - 400) < 1).findFirst().orElseThrow();
+            assertTrue(candidate.qualityFlags().contains("NOISE_REFERENCE_SUSPECT"));
+            assertNull(candidate.peakToLocalMedianDb());
+            assertNull(candidate.estimatedSnrAssumingGaussianNoiseDb());
         }
     }
 
@@ -76,6 +109,26 @@ class StandardScannerFactoryTest {
             });
             assertNull(session.failure());
             assertEquals(1, session.channels().size());
+        }
+    }
+
+    @Test void retuneUpdatesOneChannelAndRejectsOutOfSpanWithoutChangingIt() {
+        try (var session = new StandardScannerFactory().open(8000)) {
+            session.setScanning(false);
+            long first = session.openChannel(new SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 128));
+            long second = session.openChannel(new SignalScannerFactory.ChannelRequest(-1000, 600, 4, 127, 128));
+            assertTrue(session.offer(new ComplexSampleBlock(new float[2048], 1024, 0, 0, 8000)));
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                while (session.channels().stream().anyMatch(c -> c.retainedSamples() == 0) && session.failure() == null) Thread.sleep(5);
+            });
+            assertTrue(session.retuneChannel(first, 1500));
+            assertEquals(1500, session.channels().getFirst().request().offsetHz());
+            assertEquals(1, session.channels().getFirst().generation());
+            assertEquals(0, session.channelData(first).size());
+            assertEquals(128, session.channelData(second).size());
+            assertThrows(IllegalArgumentException.class, () -> session.retuneChannel(first, 3500));
+            assertEquals(1500, session.channels().getFirst().request().offsetHz());
+            assertFalse(session.retuneChannel(12345, 0));
         }
     }
 

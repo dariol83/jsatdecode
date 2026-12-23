@@ -9,7 +9,8 @@ import java.util.Objects;
  * This numerical primitive does not infer a receiver's usable RF passband.
  */
 public final class ChannelExtractor {
-    private final double sampleRate, offset, rotationI, rotationQ;
+    private final double sampleRate, cutoffHz;
+    private double offset, rotationI, rotationQ;
     private final int factor;
     private final double[] taps, historyI, historyQ;
     private int position, outputPhase;
@@ -35,6 +36,7 @@ public final class ChannelExtractor {
                 || tapCount < 31 || tapCount > 4095 || tapCount % 2 == 0)
             throw new IllegalArgumentException("Invalid channel extraction parameters");
         this.sampleRate = sampleRate;
+        this.cutoffHz = cutoffHz;
         this.offset = offset;
         this.factor = factor;
         double phaseStep = -2 * Math.PI * offset / sampleRate;
@@ -52,6 +54,23 @@ public final class ChannelExtractor {
             sum += taps[n] = sinc * window;
         }
         for (int n = 0; n < tapCount; n++) taps[n] /= sum;
+    }
+
+    /**
+     * Changes the mixer offset at the next input sample while retaining NCO
+     * phase. FIR history is cleared and output decimation restarts; the new
+     * output segment has startup transients and a new caller-managed epoch.
+     * The extractor remains anchored to the next contiguous input index.
+     * @param newOffset channel centre offset in Hz
+     */
+    public void retuneOffset(double newOffset) {
+        if (!Double.isFinite(newOffset) || Math.abs(newOffset) + cutoffHz >= sampleRate / 2)
+            throw new IllegalArgumentException("Channel offset outside input Nyquist span");
+        if (newOffset == offset) return;
+        double phaseStep = -2 * Math.PI * newOffset / sampleRate;
+        offset = newOffset; rotationI = Math.cos(phaseStep); rotationQ = Math.sin(phaseStep);
+        java.util.Arrays.fill(historyI, 0); java.util.Arrays.fill(historyQ, 0);
+        position = 0; outputPhase = 0; processedSamples = 0;
     }
 
     /**

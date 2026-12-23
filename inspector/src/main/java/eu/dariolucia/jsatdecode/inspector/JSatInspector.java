@@ -297,6 +297,23 @@ public final class JSatInspector {
         }
 
         @Override
+        public void retuneChannel(long id, double offsetHz) {
+            window.setChannelBusy(true, "Retuning channel...");
+            submit(() -> {
+                try {
+                    SignalScannerFactory.Session active = discovery;
+                    if (active == null || !active.retuneChannel(id, offsetHz)) throw new IllegalStateException("Channel no longer exists");
+                    var channels = active.channels();
+                    onEdt(() -> { window.displayChannels(channels); window.displayChannelSpectrum(null);
+                        window.setChannelBusy(false, "Channel offset updated; filter reacquiring"); });
+                } catch (Exception e) {
+                    LOG.log(System.Logger.Level.WARNING, "Cannot retune channel", e);
+                    onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
+                }
+            });
+        }
+
+        @Override
         public void exportChannel(long id, Path path) {
             window.setChannelBusy(true, "Exporting channel...");
             submit(() -> {

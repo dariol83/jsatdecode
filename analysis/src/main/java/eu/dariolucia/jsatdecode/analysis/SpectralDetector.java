@@ -48,7 +48,10 @@ public final class SpectralDetector {
      * Detects regions in a single linear-power spectrum; no averaging or
      * persistence is performed. Zero or insufficient reference power is
      * marked unreliable rather than converted to an infinite signal-to-noise
-     * ratio. A dense spectrum can contaminate the local median. The immutable
+     * ratio. A local median more than four times the unmasked global median is
+     * also flagged as potentially contaminated; it is still used for detection
+     * but not for noise-relative measurements. This heuristic can flag coloured
+     * noise and cannot detect a signal occupying the entire spectrum. The immutable
      * list is sorted by excess power and capped by the configured limit.
      * @param spectrum immutable FFT-shifted periodogram
      * @return bounded observations and unreliable-bin count
@@ -58,6 +61,7 @@ public final class SpectralDetector {
         int size = spectrum.size();
         double[] reference = new double[referenceBins * 2];
         double[] excess = new double[size];
+        double[] localMedian = new double[size];
         boolean[] active = new boolean[size];
         boolean[] excluded = new boolean[size];
         for (int bin = 0; bin < size; bin++) {
@@ -67,6 +71,13 @@ public final class SpectralDetector {
                 break;
             }
         }
+        double[] globalValues = new double[size];
+        int globalCount = 0;
+        for (int i = 0; i < size; i++) if (!excluded[i]) globalValues[globalCount++] = spectrum.density(i);
+        boolean coarseReferenceUnreliable = globalCount < Math.max(referenceBins, size / 4);
+        double globalMedian = coarseReferenceUnreliable ? Double.NaN : median(globalValues, globalCount);
+        if (!(globalMedian > 0) || !Double.isFinite(globalMedian)) coarseReferenceUnreliable = true;
+        boolean[] suspectReference = new boolean[size];
         int unreliable = 0;
         for (int bin = 0; bin < size; bin++) {
             int count = 0;
@@ -78,6 +89,14 @@ public final class SpectralDetector {
             double median = median(reference, count);
             double value = spectrum.density(bin);
             if (!(median > 0) || !Double.isFinite(median) || !Double.isFinite(value)) { unreliable++; continue; }
+            // A locally elevated baseline may contain broad signal power or
+            // coloured interference. Retain the candidate, but suppress its
+            // noise-relative measurements instead of presenting a biased SNR.
+            if (coarseReferenceUnreliable || median > 4 * globalMedian) {
+                suspectReference[bin] = true;
+                unreliable++;
+            }
+            localMedian[bin] = median;
             if (value > median * ratio) {
                 active[bin] = true;
                 excess[bin] = value - median;
@@ -89,10 +108,13 @@ public final class SpectralDetector {
         for (int start = 0; start < size;) {
             if (!active[start]) { start++; continue; }
             int end = start;
-            double weight = 0, weightedOffset = 0, peak = -1;
+            double weight = 0, weightedOffset = 0, peak = -1, referencePower = 0;
             int peakBin = start;
+            boolean suspect = false;
             while (end < size && active[end]) {
                 weight += excess[end];
+                referencePower += localMedian[end];
+                suspect |= suspectReference[end];
                 weightedOffset += excess[end] * spectrum.frequencyOffset(end);
                 if (spectrum.density(end) > peak) { peak = spectrum.density(end); peakBin = end; }
                 end++;
@@ -101,7 +123,8 @@ public final class SpectralDetector {
                 total++;
                 Region region = new Region(weightedOffset / weight, spectrum.frequencyOffset(peakBin),
                         (end - start) * spacing, weight * spacing, start, end - 1,
-                        start == 0 || end == size, Method.LOCAL_MEDIAN);
+                        start == 0 || end == size, Method.LOCAL_MEDIAN,
+                        suspect ? null : ratioDb(peak, localMedian[peakBin]), suspect ? null : ratioDb(weight, referencePower));
                 keepStrongest(regions, region, maxCandidates);
             }
             start = end;
@@ -110,12 +133,6 @@ public final class SpectralDetector {
         // to the full-spectrum median after removing the strongest bin. This
         // prevents one tone from making an otherwise empty group look broad
         // without discarding real broadband energy that also contains a peak.
-        double[] globalValues = new double[size];
-        int globalCount = 0;
-        for (int i = 0; i < size; i++) if (!excluded[i]) globalValues[globalCount++] = spectrum.density(i);
-        boolean coarseReferenceUnreliable = globalCount < Math.max(referenceBins, size / 4);
-        double globalMedian = coarseReferenceUnreliable ? Double.NaN : median(globalValues, globalCount);
-        if (!(globalMedian > 0) || !Double.isFinite(globalMedian)) coarseReferenceUnreliable = true;
         if (Double.isFinite(globalMedian) && globalMedian > 0) {
             int groups = size / 16;
             boolean[] elevated = new boolean[groups];
@@ -162,6 +179,12 @@ public final class SpectralDetector {
         if (region.excessPower() > regions.get(weakest).excessPower()) regions.set(weakest, region);
     }
 
+    private static Double ratioDb(double numerator, double denominator) {
+        if (!(numerator > 0) || !(denominator > 0) || !Double.isFinite(numerator) || !Double.isFinite(denominator)) return null;
+        double result = 10 * (Math.log10(numerator) - Math.log10(denominator));
+        return Double.isFinite(result) ? result : null;
+    }
+
     /* Select the middle element without fully sorting every neighbourhood.
        Double.compare preserves the JDK sort ordering for non-finite inputs. */
     static double median(double[] values, int count) {
@@ -192,14 +215,22 @@ public final class SpectralDetector {
 
     /** A threshold extent; its bandwidth is not necessarily occupied bandwidth. */
     public record Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz,
-                         double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method) {
+                         double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method,
+                         Double peakToLocalMedianDb, Double excessToLocalMedianDb) {
         /** Validates finite measurements and an ordered nonnegative bin range. */
         public Region {
             Objects.requireNonNull(method);
             if (!Double.isFinite(centerOffsetHz) || !Double.isFinite(peakOffsetHz)
                     || !Double.isFinite(thresholdWidthHz) || thresholdWidthHz <= 0
-                    || !Double.isFinite(excessPower) || excessPower <= 0 || firstBin < 0 || lastBin < firstBin)
+                    || !Double.isFinite(excessPower) || excessPower <= 0 || firstBin < 0 || lastBin < firstBin
+                    || peakToLocalMedianDb != null && !Double.isFinite(peakToLocalMedianDb)
+                    || excessToLocalMedianDb != null && !Double.isFinite(excessToLocalMedianDb))
                 throw new IllegalArgumentException("Invalid spectral region");
+        }
+        /** Creates a region without optional local-reference measurements. */
+        public Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz,
+                      double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method) {
+            this(centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, firstBin, lastBin, touchesEdge, method, null, null);
         }
     }
 

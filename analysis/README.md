@@ -31,6 +31,15 @@ targets; this sampled check is not a proof over all frequencies. The tests
 check one 8 kHz/4 decimation configuration with a 600 Hz cutoff and 127 taps;
 they do not qualify all parameter choices.
 
+A channel offset can be changed explicitly without retuning the source. Its NCO
+phase is carried into the new frequency step; the filter state and retained
+history are cleared and its channel generation advances. New output is marked
+transient until the FIR fills, and other channels are unaffected. Offsets that
+would move the filter transition band outside input Nyquist are rejected. The
+channel ID remains the same, but the new generation is a distinct observation;
+automatic drift following is not implemented. Interrupting an in-flight command
+can leave the retune applied, so inspect status before retrying.
+
 `SpectralDetector` compares each linear-density bin with a guarded local median
 of neighbouring bins. It groups consecutive bins above the configured ratio;
 its width is the threshold extent, not a 99% occupied-bandwidth measurement.
@@ -46,9 +55,34 @@ candidates as suspect without hiding them or modifying IQ. Masked bins are
 excluded from local and global noise references. If too few local reference
 bins remain, affected bins are marked unreliable; the coarse reference is
 unavailable when fewer than one quarter of the spectrum, or fewer than the
-configured reference-bin count, remains unmasked. The detector does not estimate
-SNR, classify signals, perform averaging, distinguish overlapping peaks or
+configured reference-bin count, remains unmasked. A local median more than four
+times the unmasked global median is conservatively flagged as suspect: broad
+signals or coloured noise may have contaminated it. Candidates remain visible,
+but their local-reference ratios and SNR estimates are withheld. A missing
+global reference also makes those ratios unavailable. This heuristic can flag
+coloured noise and cannot detect a signal occupying the entire spectrum.
+For local-median regions,
+the peak-bin power divided by its local median and the sum of threshold-bin
+excess divided by the sum of their local medians are reported separately in dB.
+These are relative detector measurements, not calibrated SNR: the median is not
+mean noise power, and references can be contaminated. They are unavailable for
+coarse regions. Inspector has an explicit, off-by-default option to convert the
+integrated ratio to estimated SNR under locally flat complex Gaussian noise with
+exponentially distributed FFT-bin power. It divides the median by ln(2), then
+subtracts estimated mean noise from detected-bin power. Finite and correlated
+reference bins, threshold selection, interference and non-Gaussian noise can
+bias the estimate; it applies only to the threshold extent. The detector does
+not estimate calibrated SNR, classify signals, perform averaging, distinguish overlapping peaks or
 calculate burst occupancy.
+
+`SpectralSymmetry` provides bounded, deterministic suggestions formed from a
+candidate and its immediate frequency neighbours when the three regions do not
+overlap and their spacings differ by no more than a supplied tolerance. It does
+not search non-adjacent peaks and does not establish a carrier, modulation or
+shared transmitter. Inspector uses the smallest reported threshold width as its
+spacing-asymmetry tolerance, limits suggestions to 64 and marks truncation.
+That tolerance can be wider than one FFT bin when all regions span multiple
+bins, so suggestions require inspection and can be coincidental.
 
 An optional user-provided component threshold counts FFT-window samples where
 `abs(I)` or `abs(Q)` is at or above that level. It is disabled by default;
@@ -62,20 +96,38 @@ requires the same detection method and threshold widths within a factor of four;
 this prevents obvious exchanges between narrow and coarse observations but can
 split a track whose measured width changes abruptly. It uses greedy matching
 by ascending compatible pair distance, with track ID and detector
-order breaking ties. This greedy assignment is not a global optimum, so crossing,
+order breaking ties. An augmenting-path pass maximizes the number of compatible
+existing tracks retained. The result does not minimize total distance, so crossing,
 merging and splitting signals may still be assigned
 incorrectly; it does not estimate drift. Reset it on every retune,
 rate change or known gap. A lost track is reported once and then removed.
+`POSSIBLE_MERGE` marks a matched region and unmatched compatible prior tracks;
+`POSSIBLE_SPLIT` marks a matched track and unmatched compatible new regions.
+These flags describe ambiguity in the frequency/width association, not proof
+that transmitters merged, split or share an identity. They are updated on the
+next valid observation and may be retained while an observation is invalid.
+When every local noise reference is unusable and no region is detected, the
+window is not treated as a missed signal: published tracks are shown as stale,
+consecutive-hit counts reset, and evaluated-window counts and missed-update
+timeouts do not advance. The snapshot still reports the unreliable bins.
 When the track limit is reached, matches to existing tracks are reserved first;
 slots freed by expiry are then available to new detections in that same update.
 Remaining unmatched detections are admitted in detector order, and rejected
 detections are counted. The output can contain both an expired track and its
 replacement, so a single update can report more tracks than the retained limit.
 Association creates and sorts at most 256 × 1024 compatible pairs per update;
-its cost at the maximum limits has not been performance-qualified.
+the augmenting-path pass may visit that graph repeatedly. Its cost at the
+maximum limits has not been performance-qualified.
 Published tracks report detected and evaluated window counts and their first and
 last evaluation indices. These counts describe the sampled windows only and do
-not establish continuous occupancy between observations.
+not establish continuous occupancy between observations. Inspector also shows
+their ratio as the observed detection fraction. The first evaluated window is
+the first detection: the ratio does not describe any period before the track
+was created, and overlapping or skipped windows preclude interpreting it as a
+continuous-time duty cycle.
+The sampled activity label distinguishes insufficient evidence, detection in
+every evaluated window, and intermittent detections. Intermittency may result
+from weak signal or interference and is not proof of a transmitted burst.
 
 `StreamingScanner` assembles contiguous windows, with optional overlap or
 separation, and uses the first sample

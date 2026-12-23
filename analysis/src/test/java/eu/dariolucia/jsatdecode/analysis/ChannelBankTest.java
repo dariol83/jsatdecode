@@ -53,6 +53,7 @@ class ChannelBankTest {
         var startup = bank.history(id);
         assertEquals(2, startup.size());
         assertEquals(2, startup.transientSamples());
+        assertEquals(0, bank.statuses().getFirst().latestMeanPower());
         bank.process(tones(10, 8));
         var afterGap = bank.history(id);
         assertEquals(1, afterGap.generation());
@@ -62,6 +63,36 @@ class ChannelBankTest {
         assertTrue(bank.remove(id));
         assertThrows(IllegalArgumentException.class, () -> bank.history(id));
         assertThrows(IllegalArgumentException.class, () -> bank.add(new ChannelBank.Config(1000, 600, 4, 31, 128)));
+    }
+
+    @Test void powerMeasurementExcludesFirStartupSamples() {
+        var bank = new ChannelBank(8000, 1, 8192);
+        bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024));
+        var status = bank.process(tones(0, 256)).getFirst();
+        assertEquals(32, status.validSamples());
+        assertEquals(0.25, status.latestMeanPower(), 0.005);
+    }
+
+    @Test void retuningOneChannelPreservesOtherChannelAndInvalidatesItsOldHistory() {
+        var bank = new ChannelBank(8000, 2, 16384);
+        long first = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024));
+        long second = bank.add(new ChannelBank.Config(-1000, 600, 4, 127, 1024));
+        bank.process(tones(0, 512));
+        int otherSamples = bank.history(second).size();
+        assertTrue(bank.retuneChannel(first, 1000));
+        assertEquals(128, bank.history(first).size());
+        assertEquals(0, bank.history(first).generation());
+        assertThrows(IllegalArgumentException.class, () -> bank.retuneChannel(first, 3500));
+        assertEquals(1000, bank.statuses().getFirst().config().offsetHz());
+        assertTrue(bank.retuneChannel(first, 1500));
+        assertEquals(0, bank.history(first).size());
+        assertEquals(1, bank.history(first).generation());
+        assertEquals(otherSamples, bank.history(second).size());
+        assertEquals(0, bank.history(second).generation());
+        bank.process(tones(512, 16));
+        assertEquals(4, bank.history(first).transientSamples());
+        assertEquals(0, bank.statuses().getFirst().latestMeanPower());
+        assertFalse(bank.retuneChannel(12345, 0));
     }
 
     @Test void fractionalInputRateAndIrregularPartitionsPreserveSamplesAndTimestamps() {

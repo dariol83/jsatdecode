@@ -84,6 +84,27 @@ public final class ChannelBank {
         return true;
     }
 
+    /** Retunes one channel without resetting its mixer phase or affecting other
+     * channels. Its old history is discarded, the filter restarts and its
+     * generation advances. Offsets must preserve the existing transition band.
+     */
+    public boolean retuneChannel(long id, double offsetHz) {
+        Channel channel = channels.get(id);
+        if (channel == null) return false;
+        double stop = inputRate * 0.9 / (2 * channel.config.decimation());
+        if (!Double.isFinite(offsetHz) || Math.abs(offsetHz) + stop >= inputRate / 2)
+            throw new IllegalArgumentException("Channel transition band exceeds available Nyquist span");
+        if (offsetHz == channel.config.offsetHz()) return true;
+        var old = channel.config;
+        var updated = new Config(offsetHz, old.bandwidthHz(), old.decimation(), old.taps(), old.historySamples());
+        long nextGeneration = Math.incrementExact(channel.generation);
+        channel.extractor.retuneOffset(offsetHz);
+        channel.config = updated;
+        channel.write = 0; channel.size = 0; channel.started = false; channel.meanPower = 0;
+        channel.generation = nextGeneration;
+        return true;
+    }
+
     /**
      * Processes one contiguous source block. An index discontinuity resets all
      * FIR states and histories and starts a new continuity generation. A
@@ -196,7 +217,7 @@ public final class ChannelBank {
 
     private final class Channel {
         final long id;
-        final Config config;
+        Config config;
         final ChannelExtractor extractor;
         final float[] ring;
         int write, size;
@@ -218,7 +239,7 @@ public final class ChannelBank {
             double power = 0;
             for (int n = 0; n < block.size(); n++) {
                 float i = block.i(n), q = block.q(n);
-                power += (double) i * i + (double) q * q;
+                if (n >= block.transientSamples()) power += (double) i * i + (double) q * q;
                 if (size == 0) firstIndex = block.firstInputIndex() + (long) n * config.decimation();
                 else if (size == config.historySamples()) firstIndex += config.decimation();
                 else size++;
@@ -226,7 +247,8 @@ public final class ChannelBank {
                 ring[2 * write] = i; ring[2 * write + 1] = q;
                 if (++write == config.historySamples()) write = 0;
             }
-            meanPower = power / block.size();
+            int valid = block.size() - block.transientSamples();
+            meanPower = valid == 0 ? 0 : power / valid;
         }
         void reset() {
             extractor.reset(); write = 0; size = 0; started = false; meanPower = 0;

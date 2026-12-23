@@ -146,6 +146,13 @@ public interface SignalScannerFactory {
         default boolean closeChannel(long id) { throw new UnsupportedOperationException("Channel extraction unavailable"); }
         /** Resets one channel's filter and history independently; invoked on a management thread. */
         default boolean resetChannel(long id) { throw new UnsupportedOperationException("Channel reset unavailable"); }
+        /** Retunes one channel, preserving mixer phase but starting a new
+         * channel history/generation and FIR transient. Called on a management
+         * thread. Returns false if the ID does not exist. Interruption while
+         * a queued command is executing may leave it applied; inspect channel
+         * status before retrying. The allowed span is provider-dependent.
+         */
+        default boolean retuneChannel(long id, double offsetHz) { throw new UnsupportedOperationException("Channel retuning unavailable"); }
         /** Returns immutable current channel statuses. */
         default List<ChannelStatus> channels() { return List.of(); }
         /** Copies retained IQ for explicit inspection/export; invoked on a management thread. */
@@ -229,7 +236,11 @@ public interface SignalScannerFactory {
         }
     }
 
-    /** Immutable channel status, with relative mean power and output rate. */
+    /** Immutable channel status, with relative mean power and output rate.
+     * The standard provider computes latestMeanPower from valid samples in the
+     * latest output block, excluding FIR startup samples; zero is also used
+     * when that block contains no valid samples.
+     */
     record ChannelStatus(long id, ChannelRequest request, double sampleRate, int retainedSamples, int validSamples,
                          long generation, double latestMeanPower) {
         /** Validates counts and finite status measurements. */
@@ -272,22 +283,51 @@ public interface SignalScannerFactory {
         /** Number of leading startup-transient samples. */ public int transientSamples() { return transientSamples; }
     }
 
-    /** Immutable threshold-region observation, all frequencies relative to input centre. */
+    /** Immutable threshold-region observation, all frequencies relative to input centre.
+     * Optional dB measurements compare peak power to its guarded local median
+     * and threshold-region excess to the sum of local medians, respectively.
+     * They are relative detector evidence, not calibrated SNR; contaminated
+     * references can bias them. Null means the provider cannot supply a value.
+     * Quality flags are bounded provider-supplied ambiguity indicators and
+     * must not be interpreted as confirmed signal relationships.
+     */
     record Candidate(long id, String status, double centerOffsetHz, double peakOffsetHz,
                      double thresholdWidthHz, double excessPower, boolean edge, String method, long lastSeenSample,
-                     double lowerOffsetHz, double upperOffsetHz, List<String> suspectMasks, TrackEvidence evidence) {
+                     double lowerOffsetHz, double upperOffsetHz, List<String> suspectMasks, TrackEvidence evidence,
+                     Double peakToLocalMedianDb, Double excessToLocalMedianDb, List<String> qualityFlags) {
         /** Validates finite reported values; power is relative to input scaling. */
         public Candidate {
             Objects.requireNonNull(status); Objects.requireNonNull(method);
             suspectMasks = List.copyOf(suspectMasks);
+            qualityFlags = List.copyOf(qualityFlags);
             if (id < 1 || status.isBlank() || method.isBlank() || !Double.isFinite(centerOffsetHz) || !Double.isFinite(peakOffsetHz)
                     || !Double.isFinite(thresholdWidthHz) || thresholdWidthHz <= 0
                     || !Double.isFinite(excessPower) || excessPower <= 0 || lastSeenSample < 0
                     || !Double.isFinite(lowerOffsetHz) || !Double.isFinite(upperOffsetHz)
                     || lowerOffsetHz > centerOffsetHz || centerOffsetHz > upperOffsetHz || suspectMasks.size() > 16
                     || suspectMasks.stream().anyMatch(label -> label.isBlank() || label.length() > 32)
+                    || qualityFlags.size() > 16 || qualityFlags.stream().anyMatch(label -> label.isBlank() || label.length() > 32)
+                    || peakToLocalMedianDb != null && !Double.isFinite(peakToLocalMedianDb)
+                    || excessToLocalMedianDb != null && !Double.isFinite(excessToLocalMedianDb)
                     || evidence != null && (lastSeenSample < evidence.firstSeenSample() || lastSeenSample > evidence.lastEvaluatedSample()))
                 throw new IllegalArgumentException("Invalid candidate");
+        }
+
+        /** Creates a candidate with reference ratios and no ambiguity flags. */
+        public Candidate(long id, String status, double centerOffsetHz, double peakOffsetHz,
+                         double thresholdWidthHz, double excessPower, boolean edge, String method, long lastSeenSample,
+                         double lowerOffsetHz, double upperOffsetHz, List<String> suspectMasks, TrackEvidence evidence,
+                         Double peakToLocalMedianDb, Double excessToLocalMedianDb) {
+            this(id, status, centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, edge, method,
+                    lastSeenSample, lowerOffsetHz, upperOffsetHz, suspectMasks, evidence, peakToLocalMedianDb, excessToLocalMedianDb, List.of());
+        }
+
+        /** Creates a candidate without local-median ratio measurements. */
+        public Candidate(long id, String status, double centerOffsetHz, double peakOffsetHz,
+                         double thresholdWidthHz, double excessPower, boolean edge, String method, long lastSeenSample,
+                         double lowerOffsetHz, double upperOffsetHz, List<String> suspectMasks, TrackEvidence evidence) {
+            this(id, status, centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, edge, method,
+                    lastSeenSample, lowerOffsetHz, upperOffsetHz, suspectMasks, evidence, null, null);
         }
 
         /** Creates a candidate with no suspect-frequency mask labels. */
@@ -305,6 +345,24 @@ public interface SignalScannerFactory {
             this(id, status, centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, edge, method,
                     lastSeenSample, lowerOffsetHz, upperOffsetHz, suspectMasks, null);
         }
+
+        /**
+         * Approximate integrated SNR over the threshold bins, conditional on
+         * locally flat complex Gaussian noise with exponentially distributed
+         * FFT-bin power and uncontaminated local references. The median is
+         * converted to mean noise power by division by ln(2). Finite reference
+         * windows, correlated bins and threshold selection can bias the result.
+         * The caller must establish the assumptions; this is not calibrated dBm
+         * or a whole-signal SNR. Returns null when no estimate is available.
+         */
+        public Double estimatedSnrAssumingGaussianNoiseDb() {
+            if (excessToLocalMedianDb == null) return null;
+            double logRatio = excessToLocalMedianDb * Math.log(10) / 10;
+            if (logRatio > 40) return excessToLocalMedianDb + 10 * Math.log10(Math.log(2));
+            double signalToNoise = Math.log(2) * (1 + Math.exp(logRatio)) - 1;
+            if (!(signalToNoise > 0) || !Double.isFinite(signalToNoise)) return null;
+            return 10 * Math.log10(signalToNoise);
+        }
     }
 
     /** Detection-window counts within one continuity generation, not a measured continuous duty cycle. */
@@ -315,16 +373,34 @@ public interface SignalScannerFactory {
                     || detectedWindows < 1 || detectedWindows > observedWindows)
                 throw new IllegalArgumentException("Invalid track evidence");
         }
+        /** Fraction of evaluated FFT windows that contained a matching region.
+         * This is not a continuous-time duty cycle: windows may overlap or be
+         * separated, and observation begins at the track's first detection.
+         */
+        public double observedDetectionFraction() { return (double) detectedWindows / observedWindows; }
+        /** Pattern across sampled FFT windows only; a missed detection may be
+         * caused by noise or interference and does not by itself prove a burst.
+         */
+        public SampledActivity sampledActivity() {
+            if (observedWindows < 2) return SampledActivity.INSUFFICIENT;
+            return detectedWindows == observedWindows ? SampledActivity.DETECTED_EVERY_WINDOW : SampledActivity.INTERMITTENT;
+        }
     }
 
-    /** Immutable bounded snapshot; firstSample is -1 when a gap precedes a new observation. */
+    /** Detection pattern within evaluated windows, not a continuous-time classification. */
+    enum SampledActivity { INSUFFICIENT, DETECTED_EVERY_WINDOW, INTERMITTENT }
+
+    /** Immutable bounded snapshot; firstSample is -1 when a gap precedes a new observation.
+     * Up to 512 entries allow 256 retained candidates and 256 LOST events in
+     * the same observation. This does not increase the retained-candidate limit.
+     */
     record Snapshot(long firstSample, long timestampNanos, long generation, boolean gap,
                     int unreliableBins, int truncatedRegions, List<Candidate> candidates, InputLevel inputLevel,
                     boolean coarseReferenceUnreliable) {
         /** Copies candidate data and validates counts. */
         public Snapshot {
             candidates = List.copyOf(candidates);
-            if (firstSample < -1 || generation < 0 || unreliableBins < 0 || truncatedRegions < 0 || candidates.size() > 256)
+            if (firstSample < -1 || generation < 0 || unreliableBins < 0 || truncatedRegions < 0 || candidates.size() > 512)
                 throw new IllegalArgumentException("Invalid snapshot");
         }
 

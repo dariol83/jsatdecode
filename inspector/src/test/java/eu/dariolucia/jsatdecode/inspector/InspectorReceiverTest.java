@@ -39,7 +39,10 @@ public final class InspectorReceiverTest {
         leasedDecimation();
         continuity();
         networkDiagnostics();
-        for (RecordingFormat format : RecordingFormat.values()) networkRecording(format);
+        for (RecordingFormat format : RecordingFormat.values()) {
+            networkRecording(format, false);
+            networkRecording(format, true);
+        }
         System.out.println("JSatInspector receiver: " + checks + " checks passed");
     }
 
@@ -126,7 +129,7 @@ public final class InspectorReceiverTest {
         }
     }
 
-    private static void networkRecording(RecordingFormat format) throws Exception {
+    private static void networkRecording(RecordingFormat format, boolean scanning) throws Exception {
         Path folder = Files.createTempDirectory("jsatinspector-iiod-test-");
         try (IiodServer server = new IiodServer()) {
             InspectorSettings d = settings(500000, 1);
@@ -135,12 +138,21 @@ public final class InspectorReceiverTest {
                     d.fftRate(), d.fftSize(), d.averaging(), folder, false, d.windowWidth(), d.windowHeight());
             AtomicInteger samples = new AtomicInteger();
             CountDownLatch received = new CountDownLatch(1);
-            try (InspectorReceiver receiver = new InspectorReceiver(configuration, block -> {
+            var factory = DiscoveryProviders.discover().providers().stream()
+                    .filter(p -> p.descriptor().id().equals("jsatdecode.local-median")).findFirst().orElseThrow().factory();
+            try (var scanner = scanning ? factory.open(500000) : null;
+                 InspectorReceiver receiver = new InspectorReceiver(configuration, block -> {
                 if (samples.addAndGet(block.complexSamples()) == 2048) received.countDown();
             })) {
                 receiver.start();
                 check(receiver.running(), "Shared PlutoPlus adapter connects through inspector management");
                 Path recording = receiver.startRecording(folder, format);
+                if (scanner != null) receiver.setDiscoveryTap(new InspectorReceiver.DiscoveryTap() {
+                    public void offer(ComplexSampleBlock block) { scanner.offer(block); }
+                    public void offer(eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock block) { scanner.offer(block); }
+                    public void offer(eu.dariolucia.jsatdecode.api.source.IqSampleView view,
+                                      eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock block) { scanner.offerBorrowed(view, block); }
+                });
                 server.release.countDown();
                 check(received.await(5, TimeUnit.SECONDS), "Network acquisition delivers every decimated sample");
                 receiver.stopRecording();
@@ -166,7 +178,12 @@ public final class InspectorReceiverTest {
                     }
                 }
                 check(Arrays.equals(bytes.array(), Files.readAllBytes(recording)),
-                        "Native int16 network scans record as exact decimated " + format + " bytes");
+                        "Native int16 network scans record as exact decimated " + format + " bytes with scanner " + scanning);
+                if (scanner != null) {
+                    check(scanner.load() != null && scanner.load().acceptedBlocks() > 0, "Scanner received the same effective stream");
+                    check(scanner.failure() == null, "Scanner remains healthy during recording");
+                    receiver.setDiscoveryTap(null);
+                }
                 receiver.close();
                 check(receiver.failure() == null && !receiver.running(), "Closing receiver cancels blocked network reads and joins cleanly");
             }

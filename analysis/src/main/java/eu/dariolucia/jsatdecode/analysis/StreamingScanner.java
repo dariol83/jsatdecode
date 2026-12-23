@@ -121,7 +121,8 @@ public final class StreamingScanner {
                     for (int i = 0; i < size; i++)
                         if (Math.abs(samples[2 * i]) >= inputLevelThreshold || Math.abs(samples[2 * i + 1]) >= inputLevelThreshold) highSamples++;
                 output.add(new Observation(windowIndex, windowTime, generation, detection,
-                        tracker.update(windowIndex, detection), highSamples));
+                        detection.unreliableBins() == size && detection.regions().isEmpty()
+                                ? tracker.unobserved() : tracker.update(windowIndex, detection), highSamples));
                 if (hopSamples < size) {
                     filled = size - hopSamples;
                     System.arraycopy(samples, hopSamples * 2, samples, 0, filled * 2);

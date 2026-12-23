@@ -24,6 +24,7 @@ final class DiscoveryProviders {
         Map<String, Integer> counts = new HashMap<>();
         int examined = 0;
         while (examined < 64) {
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Scanner provider discovery cancelled");
             SignalScannerFactory provider;
             try {
                 if (!providers.hasNext()) break;
@@ -34,6 +35,7 @@ final class DiscoveryProviders {
                 examined++;
                 continue;
             }
+            if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Scanner provider discovery cancelled");
             try {
                 var descriptor = provider.descriptor();
                 if (descriptor == null) throw new IllegalArgumentException("Missing descriptor");
@@ -45,6 +47,7 @@ final class DiscoveryProviders {
                 entries.add(new Entry(provider, descriptor));
             } catch (RuntimeException e) { problems.add("Invalid provider: " + e); }
         }
+        if (Thread.currentThread().isInterrupted()) throw new java.util.concurrent.CancellationException("Scanner provider discovery cancelled");
         if (examined == 64) problems.add("Provider discovery limited to 64 entries");
         counts.forEach((id, count) -> { if (count > 1) problems.add("Duplicate scanner ID: " + id); });
         entries.removeIf(entry -> counts.get(entry.descriptor().id()) > 1);

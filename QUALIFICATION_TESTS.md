@@ -1,5 +1,90 @@
 # Qualification test record
 
+## 2026-12-23: synthetic matrix and candidate lifecycle
+
+- Starting revision `88d9e7af41e2a23eaab61f8523b479058f6fb129` on
+  `analyser`; Linux x86-64, Temurin 25.0.5.1 and Maven 3.9.11.
+- A full-capacity transition can report 256 LOST tracks and 256 new tracks
+  together. The public snapshot now accepts 512 events while retained tracks
+  remain limited to 256. A regression checks this transition and the bound.
+- Association starts with distance-ordered compatible pairs and then uses an
+  augmenting-path pass to maximize the number of retained tracks. It does not
+  minimize total distance or establish identity. Synthetic two-tone and 500
+  fixed-seed four-by-four graphs checked against exhaustive matching exercise
+  the association, including a case where greedy matching loses a track.
+- `mvn -o -pl analysis -am test` exited 0: 58 analysis JUnit tests, no failures
+  or skips. The additional fixtures include noise-only, two tones including DC,
+  drift, rectangular-pulse BPSK, and aliased-tone rejection for decimations 2,
+  4 and 8 with both mixer signs. These are representative cases, not the full
+  required Phase 1 matrix. A single unwarmed dense 256-by-256 association took
+  337 ms in this environment; this is not a live performance qualification.
+- The fixed-seed CW sweep used four 1024-sample observations, rectangular FFT,
+  25 dB local-median threshold and two-window persistence. For complex-input
+  SNR -9.03, -3.01, 3.01 and 9.03 dB respectively, final-window recalls were
+  0/20, 20/20, 20/20 and 20/20, with zero other persistent tracks observed in
+  each set. These are fixture-specific measurements, not sensitivity limits.
+- The synthetic additions and lifecycle fixes do not close all the Phase 1
+  implementation and gate gaps listed below. No real-capture or hardware
+  qualification was performed in this run.
+- Remaining work includes broader validation of the opt-in Gaussian-noise SNR
+  estimate and related-sideband group evidence. Live manual channel offset
+  changes are implemented; automated drift following is not. Merge/split warnings are
+  association ambiguities, not conclusive transmitter events. The sampled-activity display does not establish true burst
+  boundaries or continuous-time occupancy. These are implementation gaps,
+  not merely unexecuted real-capture tests.
+- After adding the distinct-nearest fast path, one run of the 256-by-256
+  synthetic association measured 4.477 ms for distinct nearest regions and
+  106.311 ms for fully ambiguous regions. These are individual unwarmed JVM
+  observations, not a statistically controlled or live performance result.
+- Inspector's table flags intersecting candidate regions without asserting a
+  physical relationship, and shows sampled detection fraction and activity.
+  The fraction is not continuous-time duty cycle; intermittent observations
+  can result from missed detections as well as a genuinely bursty signal.
+- A window with no valid local references and no detections no longer consumes
+  a track's missed-update hold. It reports existing tracks stale and resets the
+  consecutive-hit count; observation counts and timeouts do not advance. A
+  synthetic zero-input window followed by recovery verifies this behaviour.
+- Channel power is now computed only over valid output samples, excluding FIR
+  startup transients. An explicit provider-discovery cancellation check avoids
+  returning partial registrations after interruption. Headless regression
+  tests cover these changes and the Inspector candidate table.
+- The local detector now exposes separate peak-to-median and integrated
+  excess-to-median ratios. Optional threshold-band SNR converts median to mean
+  under a user-selected, locally flat Gaussian-noise assumption; it is off by
+  default and not a calibrated or whole-signal SNR. Across 40 fixed-seed,
+  rectangular-window CW trials, the measured mean was 47.069 dB against the
+  47.093 dB theoretical bin SNR (1.5 dB tolerance). This is one easy model,
+  not validation under coloured noise, interference or weak detections.
+- A local reference greater than four times the unmasked global median is now
+  conservatively marked suspect; the candidate remains visible, but its
+  noise-relative ratios and SNR estimate are withheld. A fixed-seed broadband
+  signal plus a strong embedded tone exercises that case. The heuristic also
+  flags coloured noise and cannot detect an entirely occupied spectrum.
+- Manual channel retuning preserves NCO phase while clearing the selected
+  channel's FIR history and retained IQ, incrementing its generation and
+  marking startup transients. The other channels and source tuning are
+  unaffected. Synthetic tests cover positive offsets, a non-decimation-aligned
+  transition, arbitrary 37-sample partitioning, Nyquist rejection and channel
+  independence. `mvn -pl analysis -am test` exited 0 with 74 analysis JUnit
+  tests, no failures or skips, on Temurin 25.0.5.1 / Maven 3.9.11, Linux x86-64.
+- The clean full reactor `mvn clean verify` exited 0 on the combined code,
+  including integration and deployment. The HackRF hardware test and two
+  graphical Inspector tests were skipped. The environment had no display and
+  denied Unix-domain sockets, preventing a local virtual X server. An earlier
+  run in this work failed an existing fixed-180-ms core UI coalescing check;
+  the clean run passed it without changing that test.
+- A later `mvn -o -pl inspector -am verify` exited 0 after extending the
+  synthetic local IIOD receiver test to run with the scanner off and on for
+  both CF32 and CS16. In each case the actual receiver/decimator/recorder path
+  produced the independently generated expected bytes; scanner-on confirmed
+  analysis accepted data. This short non-overloaded network workload does not
+  replace a realistic sustained slow-analysis recorder qualification.
+- Possible merges and splits are explicitly flagged as association ambiguity.
+  A bounded geometric symmetry helper reports separated adjacent triplets,
+  with a result cap and truncation indication. Neither establishes a common
+  transmitter or identifies a carrier. Synthetic merge, split and three-tone
+  tests exercise these indications.
+
 ## 2026-12-23: frequency-ordered candidate association
 
 - Starting revision `947276684807e0aea3b62b1298f6d713ff0acb8d` on
