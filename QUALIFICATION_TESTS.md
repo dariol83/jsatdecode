@@ -1,5 +1,24 @@
 # Qualification test record
 
+## 2026-12-23: frequency-ordered candidate association
+
+- Starting revision `947276684807e0aea3b62b1298f6d713ff0acb8d` on
+  `analyser`. Compatible track/region pairs are now considered in increasing
+  frequency distance, with deterministic tie breaking. This avoids assigning a
+  stationary candidate's exact match to a stronger, more distant detection.
+- The predeclared synthetic fixture uses two noisy complex CW signals at
+  100 and 110 Hz at 1024 samples/s. The stronger signal moves to 108 Hz in
+  the second rectangular 1024-sample window; the stationary 110 Hz signal
+  must retain its track ID. A separate direct association regression checks
+  the corresponding 100/110 to 108/110 transition.
+- Linux x86-64, Temurin 25.0.5.1 and Maven 3.9.11: `mvn -o -pl analysis -am
+  test` exited 0; 47 analysis JUnit tests, no failures or skips. Full reactor,
+  live hardware and desktop tests were not run for this change.
+- This remains a greedy association, not a global assignment or evidence of
+  transmitter identity. Maximum pair count and lack of maximum-load performance
+  qualification are documented in `analysis/README.md`. These checks do not
+  close the broader Phase 1 implementation or quality gates listed below.
+
 ## 2026-12-23: tracker consecutive-hit reporting
 
 - Starting revision `be5f4857115de5ee54e0daeb71401e692b76f0ec`. A missed

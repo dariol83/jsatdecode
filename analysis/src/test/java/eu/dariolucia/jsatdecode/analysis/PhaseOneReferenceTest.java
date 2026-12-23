@@ -117,4 +117,26 @@ class PhaseOneReferenceTest {
         assertNotEquals(first.id(), replacement.id());
         assertEquals(200, replacement.region().centerOffsetHz(), 2);
     }
+
+    @Test void closestTrackIsReservedBeforeStrongerMovingCarrier() {
+        int size = 1024;
+        float[] iq = new float[size * 4];
+        Random random = new Random(74723);
+        for (int n = 0; n < size * 2; n++) {
+            double moving = n < size ? 100 : 108;
+            double a = 2 * Math.PI * moving * n / size;
+            double b = 2 * Math.PI * 110 * n / size;
+            iq[2 * n] = (float) (Math.cos(a) + 0.5 * Math.cos(b) + 0.02 * random.nextGaussian());
+            iq[2 * n + 1] = (float) (Math.sin(a) + 0.5 * Math.sin(b) + 0.02 * random.nextGaussian());
+        }
+        var scanner = new StreamingScanner(size, size, WindowFunction.RECTANGULAR,
+                new SpectralDetector(32, 3, 25, 1, 16), new CandidateTracker(10, 1, 1, 16));
+        var observations = scanner.accept(new ComplexSampleBlock(iq, size * 2, 0, 0, size)).observations();
+        var initial = observations.getFirst().tracks().tracks();
+        assertEquals(2, initial.size());
+        long fixedId = initial.stream().filter(t -> Math.abs(t.region().centerOffsetHz() - 110) < 1).findFirst().orElseThrow().id();
+        var next = observations.getLast().tracks().tracks();
+        assertEquals(2, next.size());
+        assertEquals(110, next.stream().filter(t -> t.id() == fixedId).findFirst().orElseThrow().region().centerOffsetHz(), 1);
+    }
 }

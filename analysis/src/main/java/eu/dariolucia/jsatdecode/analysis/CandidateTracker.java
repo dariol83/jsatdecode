@@ -1,6 +1,7 @@
 package eu.dariolucia.jsatdecode.analysis;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Objects;
 
@@ -31,7 +32,8 @@ public final class CandidateTracker {
     }
 
     /**
-     * Matches observations in descending excess-power order. Sample indices
+     * Matches compatible track/observation pairs in ascending frequency
+     * distance, breaking ties by track ID and then detector order. Sample indices
      * must increase; reset on epoch changes and known gaps. Unmatched tracks
      * are stale and are emitted once as lost after the configured hold.
      * Tentative tracks are discarded on their first miss. When capacity is
@@ -47,29 +49,31 @@ public final class CandidateTracker {
         if (sampleIndex < 0 || observed && sampleIndex <= previousIndex)
             throw new IllegalArgumentException("Observation indices must increase");
         for (MutableTrack track : tracks) track.matched = false;
-        List<SpectralDetector.Region> unmatched = new ArrayList<>();
-        for (SpectralDetector.Region region : detection.regions()) {
-            MutableTrack nearest = null;
-            double best = maxDistanceHz;
+        List<SpectralDetector.Region> regions = detection.regions();
+        if (regions.size() > 1024) throw new IllegalArgumentException("Too many detector regions");
+        List<Match> matches = new ArrayList<>();
+        for (int index = 0; index < regions.size(); index++) {
+            SpectralDetector.Region region = regions.get(index);
             for (MutableTrack track : tracks) {
                 double narrow = Math.min(track.region.thresholdWidthHz(), region.thresholdWidthHz());
                 double wide = Math.max(track.region.thresholdWidthHz(), region.thresholdWidthHz());
                 if (track.region.method() != region.method() || wide > 4 * narrow) continue;
                 double distance = Math.abs(track.region.centerOffsetHz() - region.centerOffsetHz());
-                if (!track.matched && distance <= best && (nearest == null || distance < best)) {
-                    nearest = track; best = distance;
-                }
+                if (distance <= maxDistanceHz) matches.add(new Match(track, index, distance));
             }
-            if (nearest == null) {
-                unmatched.add(region);
-                continue;
-            } else {
-                nearest.region = region;
-                nearest.hits = nearest.misses == 0 ? Math.min(100, nearest.hits + 1) : 1;
-                nearest.misses = 0;
-                nearest.lastSeen = sampleIndex;
-            }
-            nearest.matched = true;
+        }
+        matches.sort(Comparator.comparingDouble(Match::distance).thenComparingLong(m -> m.track.id)
+                .thenComparingInt(Match::regionIndex));
+        boolean[] assigned = new boolean[regions.size()];
+        for (Match match : matches) {
+            MutableTrack track = match.track;
+            if (track.matched || assigned[match.regionIndex]) continue;
+            track.region = regions.get(match.regionIndex);
+            track.hits = track.misses == 0 ? Math.min(100, track.hits + 1) : 1;
+            track.misses = 0;
+            track.lastSeen = sampleIndex;
+            track.matched = true;
+            assigned[match.regionIndex] = true;
         }
         List<Track> result = new ArrayList<>();
         for (var iterator = tracks.iterator(); iterator.hasNext();) {
@@ -92,7 +96,9 @@ public final class CandidateTracker {
             }
         }
         int rejected = 0;
-        for (SpectralDetector.Region region : unmatched) {
+        for (int index = 0; index < regions.size(); index++) {
+            if (assigned[index]) continue;
+            SpectralDetector.Region region = regions.get(index);
             if (tracks.size() >= maxTracks) { rejected++; continue; }
             MutableTrack track = new MutableTrack(nextId++, region, sampleIndex);
             track.matched = true;
@@ -144,4 +150,6 @@ public final class CandidateTracker {
                     lastEvaluated, observedWindows, detectedWindows);
         }
     }
+
+    private record Match(MutableTrack track, int regionIndex, double distance) { }
 }

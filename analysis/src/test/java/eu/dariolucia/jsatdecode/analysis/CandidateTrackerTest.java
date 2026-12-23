@@ -49,6 +49,15 @@ class CandidateTrackerTest {
         assertEquals(2, tracker.update(400, detection(100)).tracks().getFirst().consecutiveHits());
     }
 
+    @Test void exactMatchIsNotTakenByAnEarlierMoreDistantDetection() {
+        var tracker = new CandidateTracker(10, 1, 1, 4);
+        var initial = tracker.update(0, detection(100, 110)).tracks();
+        long first = initial.get(0).id(), second = initial.get(1).id();
+        var next = tracker.update(1, detection(108, 110)).tracks();
+        assertEquals(108, next.stream().filter(t -> t.id() == first).findFirst().orElseThrow().region().centerOffsetHz());
+        assertEquals(110, next.stream().filter(t -> t.id() == second).findFirst().orElseThrow().region().centerOffsetHz());
+    }
+
     @Test void boundsCapacityAndResetDoesNotReuseIdentity() {
         var tracker = new CandidateTracker(2, 1, 0, 1);
         var snapshot = tracker.update(0, detection(10, 30));

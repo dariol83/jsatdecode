@@ -60,8 +60,10 @@ included in the count.
 distance, tracks persistence and reports stale and lost observations. Matching
 requires the same detection method and threshold widths within a factor of four;
 this prevents obvious exchanges between narrow and coarse observations but can
-split a track whose measured width changes abruptly. It uses greedy power-order
-matching, so crossing, merging and splitting signals may still be assigned
+split a track whose measured width changes abruptly. It uses greedy matching
+by ascending compatible pair distance, with track ID and detector
+order breaking ties. This greedy assignment is not a global optimum, so crossing,
+merging and splitting signals may still be assigned
 incorrectly; it does not estimate drift. Reset it on every retune,
 rate change or known gap. A lost track is reported once and then removed.
 When the track limit is reached, matches to existing tracks are reserved first;
@@ -69,6 +71,8 @@ slots freed by expiry are then available to new detections in that same update.
 Remaining unmatched detections are admitted in detector order, and rejected
 detections are counted. The output can contain both an expired track and its
 replacement, so a single update can report more tracks than the retained limit.
+Association creates and sorts at most 256 × 1024 compatible pairs per update;
+its cost at the maximum limits has not been performance-qualified.
 Published tracks report detected and evaluated window counts and their first and
 last evaluation indices. These counts describe the sampled windows only and do
 not establish continuous occupancy between observations.
