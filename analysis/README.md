@@ -72,8 +72,23 @@ exponentially distributed FFT-bin power. It divides the median by ln(2), then
 subtracts estimated mean noise from detected-bin power. Finite and correlated
 reference bins, threshold selection, interference and non-Gaussian noise can
 bias the estimate; it applies only to the threshold extent. The detector does
-not estimate calibrated SNR, classify signals, perform averaging, distinguish overlapping peaks or
-calculate burst occupancy.
+not estimate calibrated SNR, classify signals, perform averaging or resolve overlapping emitters.
+Multiple local maxima within one threshold region are marked as possible unresolved peaks;
+this heuristic does not establish that the peaks belong to separate emitters.
+Coarse-region/contained-local-peak links are geometry-only suggestions, bounded and
+reported with truncation, not evidence that signals share a transmitter.
+
+Each open channel reports the fraction of reliable sampled scanner windows in which
+a detected threshold region overlaps its passband. This is sampled occupancy, not
+continuous-time occupancy. Counters do not advance while scanning is off or when a
+window has unreliable references or truncated/rejected detections. Manual channels
+remain open until closed. A channel opened from a candidate can optionally close
+after a configurable number of consecutive reliable windows without that candidate;
+zero disables expiry. The exact candidate ID is used, never a replacement ID. Scan
+restart or discontinuity resets tracking, so the former ID is not rebound and a
+finite hold can expire. Channel reset, retune and discontinuity clear the channel's
+occupancy and missed-window counters. Expiry is applied when the input block is
+processed, not as a sample-exact cutoff.
 
 `SpectralSymmetry` provides bounded, deterministic suggestions formed from a
 candidate and its immediate frequency neighbours when the three regions do not

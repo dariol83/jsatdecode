@@ -6,6 +6,60 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Checks independent channels, bounded history, input mapping and resets. */
 class ChannelBankTest {
+    @Test void occupancyAndCandidateHoldUseOnlyReliableWindowsAndNeverFollowAnotherId() {
+        var bank = new ChannelBank(8000, 2, 16384);
+        var cfg = new ChannelBank.Config(1000, 600, 4, 127, 1024);
+        long candidateChannel = bank.add(cfg, 1, 2), manual = bank.add(cfg);
+        var tracker = new CandidateTracker(2, 1, 0, 8);
+        var region = new SpectralDetector.Region(1000, 1000, 8, 1, 640, 640, false, SpectralDetector.Method.LOCAL_MEDIAN);
+        var detected = new SpectralDetector.Detection(java.util.List.of(region), 0, 1);
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, detected, tracker.update(0, detected), 0), 1024);
+        assertEquals(1, bank.statuses().getFirst().observedWindows());
+        assertEquals(1, bank.statuses().getFirst().occupiedWindows());
+        var bad = new SpectralDetector.Detection(java.util.List.of(), 1024, 0, true);
+        bank.observe(new StreamingScanner.Observation(1024, 0, 0, bad, tracker.unobserved(), 0), 1024);
+        assertEquals(0, bank.statuses().getFirst().missedWindows());
+        var absent = new SpectralDetector.Detection(java.util.List.of(), 0, 0);
+        bank.observe(new StreamingScanner.Observation(2048, 0, 0, absent, tracker.update(2048, absent), 0), 1024);
+        assertEquals(1, bank.statuses().getFirst().missedWindows());
+        var otherRegion = new SpectralDetector.Region(1016, 1016, 8, 1, 642, 642, false, SpectralDetector.Method.LOCAL_MEDIAN);
+        var other = new SpectralDetector.Detection(java.util.List.of(otherRegion), 0, 1);
+        bank.observe(new StreamingScanner.Observation(3072, 0, 0, other, tracker.update(3072, other), 0), 1024);
+        assertEquals(1, bank.statuses().size());
+        assertEquals(manual, bank.statuses().getFirst().id());
+        assertEquals(3, bank.statuses().getFirst().observedWindows());
+        assertEquals(2, bank.statuses().getFirst().occupiedWindows());
+        assertThrows(IllegalArgumentException.class, () -> bank.history(candidateChannel));
+    }
+
+    @Test void holdResetsWhenTheSameCandidateReturns() {
+        var bank = new ChannelBank(8000, 1, 8192);
+        long id = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 1, 2);
+        var tracker = new CandidateTracker(2, 1, 2, 8);
+        var region = new SpectralDetector.Region(1000, 1000, 8, 1, 640, 640, false, SpectralDetector.Method.LOCAL_MEDIAN);
+        var signal = new SpectralDetector.Detection(java.util.List.of(region), 0, 1);
+        var empty = new SpectralDetector.Detection(java.util.List.of(), 0, 0);
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, signal, tracker.update(0, signal), 0), 1024);
+        bank.observe(new StreamingScanner.Observation(1024, 0, 0, empty, tracker.update(1024, empty), 0), 1024);
+        bank.observe(new StreamingScanner.Observation(2048, 0, 0, signal, tracker.update(2048, signal), 0), 1024);
+        assertEquals(id, bank.statuses().getFirst().id());
+        assertEquals(0, bank.statuses().getFirst().missedWindows());
+        assertEquals(2, bank.statuses().getFirst().occupiedWindows());
+        assertEquals(3, bank.statuses().getFirst().observedWindows());
+    }
+
+    @Test void truncatedDetectionsPauseOccupancyAndExpiry() {
+        var bank = new ChannelBank(8000, 1, 8192);
+        bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 1, 1);
+        var tracker = new CandidateTracker(2, 1, 2, 8);
+        var incomplete = new SpectralDetector.Detection(java.util.List.of(), 0, 1);
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, incomplete, tracker.update(0, incomplete), 0), 1024);
+        assertEquals(1, bank.statuses().size());
+        assertEquals(0, bank.statuses().getFirst().observedWindows());
+        var empty = new SpectralDetector.Detection(java.util.List.of(), 0, 0);
+        bank.observe(new StreamingScanner.Observation(1024, 0, 0, empty, tracker.update(1024, empty), 0), 1024);
+        assertTrue(bank.statuses().isEmpty());
+    }
     private static ComplexSampleBlock tones(int start, int count) {
         float[] iq = new float[count * 2];
         for (int n = 0; n < count; n++) {

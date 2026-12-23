@@ -1,5 +1,31 @@
 # Qualification test record
 
+## 2026-12-23: Phase 1 scope decisions and implementation
+
+The decisions in §5.0 of `Analyser_Implementation_Prompt.md` supersede the
+earlier scope interpretations in this historical record. The selected Phase 1
+implementation now includes explicit known/unknown usable-span handling,
+tentative unresolved-peak and coarse-parent links, channel sampled occupancy,
+and a configurable candidate-ID hold. Inspector supports replay through existing
+file sources; a headless product mode is not required. The earlier references
+below to continuous-time occupancy, headless product mode, and the six resolved
+points as outstanding implementation gaps describe the status at those dates,
+not the current agreed scope.
+
+Synthetic checks cover usable-span metadata and boundaries, multiple versus
+single peaks, bounded geometric links, occupancy, invalid and truncated windows,
+candidate loss and recovery, and a public-provider IQ sequence that opens a
+channel and observes its expiry. These checks do not qualify sensitivity,
+identity association, coverage under interference, real receivers, performance
+under sustained load, or the end-to-end Phase 1 gates. The qualification gate
+table below remains authoritative until the outstanding qualification is run.
+
+On Linux x86-64 with Java 25.0.5.1 and Maven 3.9.11, `mvn clean verify`
+passed the full reactor, including integration and deployment checks. Two
+Inspector desktop tests were skipped without a graphical display, and one
+HackRF test was skipped without hardware. The build is regression evidence,
+not qualification against real captures or live operating conditions.
+
 ## 2026-12-23: synthetic receiver and graphical verification
 
 - Revision `efe9ed07c03347c8730caad079685e1e11925a63`, Linux x86-64,

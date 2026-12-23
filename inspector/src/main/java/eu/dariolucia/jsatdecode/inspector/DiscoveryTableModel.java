@@ -10,6 +10,7 @@ final class DiscoveryTableModel extends AbstractTableModel {
     private List<SignalScannerFactory.Candidate> rows = List.of();
     private List<String> overlaps = List.of();
     private List<String> symmetry = List.of();
+    private List<String> parents = List.of();
     private boolean gaussianNoiseAssumed;
 
     void setGaussianNoiseAssumed(boolean enabled) { gaussianNoiseAssumed = enabled; fireTableDataChanged(); }
@@ -20,6 +21,8 @@ final class DiscoveryTableModel extends AbstractTableModel {
         double tolerance = rows.stream().mapToDouble(SignalScannerFactory.Candidate::thresholdWidthHz).min().orElse(0);
         var groups = eu.dariolucia.jsatdecode.api.analysis.SpectralSymmetry.find(rows, tolerance, 64);
         symmetry = rows.stream().map(candidate -> symmetry(candidate, groups)).toList();
+        var links = eu.dariolucia.jsatdecode.api.analysis.CandidateRelations.parents(rows, 256);
+        parents = rows.stream().map(candidate -> parentLinks(candidate, links)).toList();
         fireTableDataChanged();
     }
     long idAt(int row) { return rows.get(row).id(); }
@@ -45,7 +48,7 @@ final class DiscoveryTableModel extends AbstractTableModel {
             case 5 -> (candidate.edge() ? "edge " : "") + candidate.method()
                     + (candidate.suspectMasks().isEmpty() ? "" : " suspect: " + String.join(", ", candidate.suspectMasks()))
                     + (candidate.qualityFlags().isEmpty() ? "" : " " + String.join(", ", candidate.qualityFlags()))
-                    + overlaps.get(row) + symmetry.get(row);
+                    + overlaps.get(row) + symmetry.get(row) + parents.get(row);
             case 6 -> candidate.evidence() == null ? "unavailable"
                     : candidate.evidence().detectedWindows() + " / " + candidate.evidence().observedWindows();
             case 7 -> candidate.evidence() == null ? null : candidate.evidence().observedDetectionFraction();
@@ -59,6 +62,21 @@ final class DiscoveryTableModel extends AbstractTableModel {
             case 11 -> gaussianNoiseAssumed ? candidate.estimatedSnrAssumingGaussianNoiseDb() : null;
             default -> throw new IndexOutOfBoundsException(column);
         };
+    }
+
+    private static String parentLinks(SignalScannerFactory.Candidate candidate,
+                                      eu.dariolucia.jsatdecode.api.analysis.CandidateRelations.Result result) {
+        StringBuilder text = new StringBuilder();
+        int count = 0;
+        for (var link : result.links()) {
+            if (link.parentId() != candidate.id() && link.childId() != candidate.id()) continue;
+            if (count < 4) text.append(count == 0 ? " possible parent/child: " : ", ")
+                    .append(link.parentId()).append('/').append(link.childId());
+            count++;
+        }
+        if (count > 4) text.append(" (+").append(count - 4).append(" more)");
+        if (result.truncated()) text.append(" [parent links truncated]");
+        return text.toString();
     }
 
     private String overlapping(SignalScannerFactory.Candidate candidate) {

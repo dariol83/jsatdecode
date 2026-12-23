@@ -223,19 +223,35 @@ public final class JSatInspector {
 
         @Override
         public void openChannels(List<Double> offsets, double bandwidthHz) {
+            openChannelsInternal(List.of(), offsets, bandwidthHz, 0);
+        }
+
+        @Override
+        public void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) {
+            if (candidateIds.size() != offsets.size()) throw new IllegalArgumentException("Candidate and offset counts differ");
+            openChannelsInternal(List.copyOf(candidateIds), offsets, bandwidthHz, holdWindows);
+        }
+
+        private void openChannelsInternal(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) {
             window.setChannelBusy(true, "Opening channels...");
             submit(() -> {
                 int opened = 0;
                 try {
                     SignalScannerFactory.Session active = ensureAnalysisSession();
                     double rate = receiver.sampleRate();
-                    for (double offset : offsets) {
-                        active.openChannel(ChannelRequestPlanner.plan(rate, offset, bandwidthHz));
+                    boolean verified = true;
+                    for (int index = 0; index < offsets.size(); index++) {
+                        double offset = offsets.get(index);
+                        verified &= ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offset, bandwidthHz);
+                        var request = ChannelRequestPlanner.plan(rate, offset, bandwidthHz);
+                        if (candidateIds.isEmpty()) active.openChannel(request);
+                        else active.openCandidateChannel(request, candidateIds.get(index), holdWindows);
                         opened++;
                     }
                     int count = opened;
+                    boolean knownPassband = verified;
                     var channels = active.channels();
-                    onEdt(() -> { window.displayChannels(channels); window.setChannelBusy(false, "Opened " + count + " channel(s)"); });
+                    onEdt(() -> { window.displayChannels(channels); window.setChannelBusy(false, "Opened " + count + " channel(s); usable passband " + (knownPassband ? "reported" : "unknown")); });
                 } catch (Exception e) {
                     List<SignalScannerFactory.ChannelStatus> channels = List.of();
                     boolean statusFailed = false;
@@ -302,10 +318,13 @@ public final class JSatInspector {
             submit(() -> {
                 try {
                     SignalScannerFactory.Session active = discovery;
-                    if (active == null || !active.retuneChannel(id, offsetHz)) throw new IllegalStateException("Channel no longer exists");
+                    if (active == null || receiver == null) throw new IllegalStateException("Channel no longer exists");
+                    var current = active.channels().stream().filter(c -> c.id() == id).findFirst().orElseThrow(() -> new IllegalStateException("Channel no longer exists"));
+                    boolean knownPassband = ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offsetHz, current.request().bandwidthHz());
+                    if (!active.retuneChannel(id, offsetHz)) throw new IllegalStateException("Channel no longer exists");
                     var channels = active.channels();
                     onEdt(() -> { window.displayChannels(channels); window.displayChannelSpectrum(null);
-                        window.setChannelBusy(false, "Channel offset updated; filter reacquiring"); });
+                        window.setChannelBusy(false, "Channel offset updated; usable passband " + (knownPassband ? "reported" : "unknown") + "; filter reacquiring"); });
                 } catch (Exception e) {
                     LOG.log(System.Logger.Level.WARNING, "Cannot retune channel", e);
                     onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));

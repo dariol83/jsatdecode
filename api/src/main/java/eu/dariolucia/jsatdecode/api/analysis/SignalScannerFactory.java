@@ -142,6 +142,13 @@ public interface SignalScannerFactory {
         default void setScanning(boolean enabled) { throw new UnsupportedOperationException("Scanner control unavailable"); }
         /** Opens a bounded channel; invoked on a management thread, not the producer or EDT. */
         default long openChannel(ChannelRequest request) { throw new UnsupportedOperationException("Channel extraction unavailable"); }
+        /** Opens a channel bound to one candidate ID. A hold of zero retains
+         * it indefinitely; otherwise it closes after that many consecutive
+         * valid observations without that ID. Scanner-off and invalid windows
+         * pause the hold. It never follows a replacement candidate ID. */
+        default long openCandidateChannel(ChannelRequest request, long candidateId, int holdWindows) {
+            throw new UnsupportedOperationException("Candidate channel hold unavailable");
+        }
         /** Stops one channel independently; invoked on a management thread. */
         default boolean closeChannel(long id) { throw new UnsupportedOperationException("Channel extraction unavailable"); }
         /** Resets one channel's filter and history independently; invoked on a management thread. */
@@ -242,15 +249,26 @@ public interface SignalScannerFactory {
      * when that block contains no valid samples.
      */
     record ChannelStatus(long id, ChannelRequest request, double sampleRate, int retainedSamples, int validSamples,
-                         long generation, double latestMeanPower) {
+                         long generation, double latestMeanPower, long candidateId, int holdWindows,
+                         int missedWindows, long observedWindows, long occupiedWindows) {
         /** Validates counts and finite status measurements. */
         public ChannelStatus {
             Objects.requireNonNull(request);
             if (id < 1 || !Double.isFinite(sampleRate) || sampleRate <= 0 || retainedSamples < 0
                     || validSamples < 0 || validSamples > retainedSamples || generation < 0
-                    || !Double.isFinite(latestMeanPower) || latestMeanPower < 0)
+                    || !Double.isFinite(latestMeanPower) || latestMeanPower < 0 || candidateId < 0
+                    || holdWindows < 0 || holdWindows > 100000 || missedWindows < 0
+                    || observedWindows < 0 || occupiedWindows < 0 || occupiedWindows > observedWindows)
                 throw new IllegalArgumentException("Invalid channel status");
         }
+        /** Backward-compatible status without candidate binding or occupancy. */
+        public ChannelStatus(long id, ChannelRequest request, double sampleRate, int retainedSamples, int validSamples,
+                             long generation, double latestMeanPower) {
+            this(id, request, sampleRate, retainedSamples, validSamples, generation, latestMeanPower, 0, 0, 0, 0, 0);
+        }
+        /** Detection fraction over valid sampled scanner windows; null when unavailable.
+         * This is not a continuous-time duty cycle. */
+        public Double sampledOccupancy() { return observedWindows == 0 ? null : (double) occupiedWindows / observedWindows; }
     }
 
     /** Independently owned channel IQ and source-index mapping. */
@@ -403,6 +421,8 @@ public interface SignalScannerFactory {
             if (firstSample < -1 || generation < 0 || unreliableBins < 0 || truncatedRegions < 0 || candidates.size() > 512)
                 throw new IllegalArgumentException("Invalid snapshot");
         }
+        /** Geometry-only possible coarse-parent/local-child links. */
+        public CandidateRelations.Result parentLinks(int limit) { return CandidateRelations.parents(candidates, limit); }
 
         /** Creates a snapshot with no configured input-level observation. */
         public Snapshot(long firstSample, long timestampNanos, long generation, boolean gap,

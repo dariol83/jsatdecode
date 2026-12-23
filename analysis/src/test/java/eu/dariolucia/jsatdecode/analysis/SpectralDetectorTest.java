@@ -10,6 +10,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Fixed-seed easy-case tests for local spectral thresholding and invalid references. */
 class SpectralDetectorTest {
+    @Test void flagsSeparateMaximaInsideOneContiguousRegion() {
+        int size = 1024;
+        float[] iq = new float[size * 2];
+        Random random = new Random(3221);
+        for (int n = 0; n < size; n++) {
+            double i = .01 * random.nextGaussian(), q = .01 * random.nextGaussian();
+            for (int k = 0; k < 3; k++) {
+                double phase = 2 * Math.PI * (120 + k) * n / size, amplitude = k == 1 ? .3 : 1;
+                i += amplitude * Math.cos(phase); q += amplitude * Math.sin(phase);
+            }
+            iq[2*n] = (float) i; iq[2*n+1] = (float) q;
+        }
+        var psd = new PowerSpectrum(size, WindowFunction.RECTANGULAR).analyse(new ComplexSampleBlock(iq, size, 0, 0, size));
+        var regions = new SpectralDetector(32, 3, 25, 1, 16).detect(psd).regions();
+        assertEquals(1, regions.size());
+        assertTrue(regions.getFirst().possibleMultiplePeaks());
+        assertFalse(new SpectralDetector(32, 3, 25, 1, 16).detect(spectrum(120)).regions().getFirst().possibleMultiplePeaks());
+    }
     private static PowerSpectrum.Result spectrum(int... tones) {
         int size = 1024;
         float[] iq = new float[size * 2];

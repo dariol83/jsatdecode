@@ -44,7 +44,14 @@ public final class ChannelBank {
      * @return unique ID within this bank
      */
     public long add(Config config) {
+        return add(config, 0, 0);
+    }
+
+    /** Opens a candidate-bound channel; zero candidate ID denotes manual selection. */
+    public long add(Config config, long candidateId, int holdWindows) {
         Objects.requireNonNull(config);
+        if (candidateId < 0 || holdWindows < 0 || holdWindows > 100000 || candidateId == 0 && holdWindows != 0)
+            throw new IllegalArgumentException("Invalid candidate hold policy");
         if (channels.size() >= maxChannels) throw new IllegalStateException("Channel count limit reached");
         long needed = config.historySamples() * 8L;
         if (needed > maxBytes - bytes) throw new IllegalArgumentException("Channel history budget exceeded");
@@ -63,7 +70,7 @@ public final class ChannelBank {
                 throw new IllegalArgumentException("Filter does not meet sampled 60 dB stopband target");
         }
         long id = nextId++;
-        channels.put(id, new Channel(id, config, extractor));
+        channels.put(id, new Channel(id, config, extractor, candidateId, holdWindows));
         bytes += needed;
         return id;
     }
@@ -101,6 +108,7 @@ public final class ChannelBank {
         channel.extractor.retuneOffset(offsetHz);
         channel.config = updated;
         channel.write = 0; channel.size = 0; channel.started = false; channel.meanPower = 0;
+        channel.observedWindows = 0; channel.occupiedWindows = 0; channel.missedWindows = 0;
         channel.generation = nextGeneration;
         return true;
     }
@@ -143,6 +151,35 @@ public final class ChannelBank {
         List<Status> result = new ArrayList<>(channels.size());
         for (Channel channel : channels.values()) result.add(channel.status());
         return List.copyOf(result);
+    }
+
+    /** Updates sampled occupancy and candidate hold from a valid scanner window. */
+    public void observe(StreamingScanner.Observation observation, int fftSize) {
+        Objects.requireNonNull(observation);
+        if (fftSize < 1 || observation.detection().unreliableBins() != 0 || observation.detection().coarseReferenceUnreliable()
+                || observation.detection().totalRegions() > observation.detection().regions().size()
+                || observation.tracks().rejectedRegions() > 0) return;
+        double spacing = inputRate / fftSize;
+        for (var iterator = channels.values().iterator(); iterator.hasNext();) {
+            Channel channel = iterator.next();
+            double lower = channel.config.offsetHz() - channel.config.bandwidthHz() / 2;
+            double upper = channel.config.offsetHz() + channel.config.bandwidthHz() / 2;
+            boolean occupied = observation.detection().regions().stream().anyMatch(region -> {
+                double lo = (region.firstBin() - fftSize / 2.0 - 0.5) * spacing;
+                double hi = (region.lastBin() - fftSize / 2.0 + 0.5) * spacing;
+                return lo < upper && hi > lower;
+            });
+            channel.observedWindows = Math.incrementExact(channel.observedWindows);
+            if (occupied) channel.occupiedWindows = Math.incrementExact(channel.occupiedWindows);
+            if (channel.candidateId == 0 || channel.holdWindows == 0) continue;
+            boolean detected = observation.tracks().tracks().stream().anyMatch(t -> t.id() == channel.candidateId
+                    && (t.status() == CandidateTracker.Status.NEW || t.status() == CandidateTracker.Status.TRACKED));
+            channel.missedWindows = detected ? 0 : channel.missedWindows + 1;
+            if (channel.missedWindows >= channel.holdWindows) {
+                bytes -= channel.config.historySamples() * 8L;
+                iterator.remove();
+            }
+        }
     }
 
     /**
@@ -189,7 +226,8 @@ public final class ChannelBank {
     }
 
     /** Channel status; power is relative to the source sample scaling. */
-    public record Status(long id, Config config, int retainedSamples, int validSamples, long generation, double latestMeanPower) { }
+    public record Status(long id, Config config, int retainedSamples, int validSamples, long generation, double latestMeanPower,
+                         long candidateId, int holdWindows, int missedWindows, long observedWindows, long occupiedWindows) { }
 
     /** Immutable bounded history; no internal array is exposed. */
     public static final class Window {
@@ -222,10 +260,15 @@ public final class ChannelBank {
         final float[] ring;
         int write, size;
         long firstIndex, validFrom, generation;
+        final long candidateId;
+        final int holdWindows;
+        int missedWindows;
+        long observedWindows, occupiedWindows;
         double meanPower;
         boolean started;
-        Channel(long id, Config config, ChannelExtractor extractor) {
+        Channel(long id, Config config, ChannelExtractor extractor, long candidateId, int holdWindows) {
             this.id = id; this.config = config; this.extractor = extractor;
+            this.candidateId = candidateId; this.holdWindows = holdWindows;
             this.generation = ChannelBank.this.generation;
             ring = new float[config.historySamples() * 2];
         }
@@ -252,13 +295,15 @@ public final class ChannelBank {
         }
         void reset() {
             extractor.reset(); write = 0; size = 0; started = false; meanPower = 0;
+            observedWindows = 0; occupiedWindows = 0; missedWindows = 0;
             generation = Math.incrementExact(generation);
         }
         int transientCount() {
             return size == 0 ? 0 : (int) Math.min(size,
                     Math.max(0, (validFrom - firstIndex + config.decimation() - 1) / config.decimation()));
         }
-        Status status() { return new Status(id, config, size, size - transientCount(), generation, meanPower); }
+        Status status() { return new Status(id, config, size, size - transientCount(), generation, meanPower,
+                candidateId, holdWindows, missedWindows, observedWindows, occupiedWindows); }
         Window window() {
             float[] output = new float[size * 2];
             int position = (write - size + config.historySamples()) % config.historySamples();

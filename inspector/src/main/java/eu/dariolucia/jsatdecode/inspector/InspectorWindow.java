@@ -39,6 +39,7 @@ final class InspectorWindow extends JFrame {
         default void stopDiscovery() { }
         default void changeDiscoverySettings(SignalScannerFactory.ScannerSettings settings) { }
         default void openChannels(List<Double> offsets, double bandwidthHz) { }
+        default void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) { }
         default void closeChannel(long id) { }
         default void resetChannel(long id) { }
         default void retuneChannel(long id, double offsetHz) { }
@@ -554,8 +555,12 @@ final class InspectorWindow extends JFrame {
 
     private void requestChannels() {
         List<Double> offsets = new ArrayList<>();
-        for (int row : discoveryTable.getSelectedRows())
-            offsets.add(discoveryModel.offsetAt(discoveryTable.convertRowIndexToModel(row)));
+        List<Long> candidateIds = new ArrayList<>();
+        for (int row : discoveryTable.getSelectedRows()) {
+            int modelRow = discoveryTable.convertRowIndexToModel(row);
+            offsets.add(discoveryModel.offsetAt(modelRow));
+            candidateIds.add(discoveryModel.idAt(modelRow));
+        }
         try {
             if (offsets.isEmpty()) {
                 String offset = JOptionPane.showInputDialog(this, "Channel centre offset from input centre (Hz):", "0");
@@ -567,7 +572,15 @@ final class InspectorWindow extends JFrame {
             double bandwidth = Double.parseDouble(width.trim());
             if (!Double.isFinite(bandwidth) || bandwidth <= 0 || offsets.stream().anyMatch(value -> !Double.isFinite(value)))
                 throw new IllegalArgumentException("Enter finite channel offsets and a positive passband");
-            actions.openChannels(List.copyOf(offsets), bandwidth);
+            if (candidateIds.isEmpty()) actions.openChannels(List.copyOf(offsets), bandwidth);
+            else {
+                String holdText = JOptionPane.showInputDialog(this,
+                        "Valid scanner windows to retain a lost candidate (0 = indefinitely):", "4");
+                if (holdText == null) return;
+                int hold = Integer.parseInt(holdText.trim());
+                if (hold < 0 || hold > 100000) throw new IllegalArgumentException("Hold must be between 0 and 100000 windows");
+                actions.openCandidateChannels(List.copyOf(candidateIds), List.copyOf(offsets), bandwidth, hold);
+            }
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
@@ -581,7 +594,7 @@ final class InspectorWindow extends JFrame {
                 + "Overlap flags indicate intersecting detected regions, not a confirmed signal relationship. "
                 + "Observed fraction counts sampled FFT windows, not continuous-time duty cycle. "
                 + "Local-median ratios are relative detector measurements, not calibrated SNR. "
-                + "Possible symmetry is geometric only; it does not identify a carrier or related transmitter.");
+                + "Possible symmetry and parent links are geometric only; they do not establish related transmitters.");
         JScrollPane table = new JScrollPane(discoveryTable);
         table.setPreferredSize(new Dimension(275, 130));
         fullRow(panel, 0, discovery);
@@ -591,7 +604,7 @@ final class InspectorWindow extends JFrame {
         channelTable.setAutoCreateRowSorter(true);
         channelTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
         channelTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        channelTable.setToolTipText("Relative power is uncalibrated; zero samples means waiting for input.");
+        channelTable.setToolTipText("Relative power is uncalibrated. Sampled occupancy is the fraction of reliable scanner windows with a detection overlapping the channel; it is not continuous-time duty cycle. Candidate hold is measured in reliable windows; zero means indefinite.");
         JScrollPane channels = new JScrollPane(channelTable);
         channels.setPreferredSize(new Dimension(275, 100));
         fullRow(panel, 4, openChannel);

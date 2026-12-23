@@ -112,6 +112,42 @@ class StandardScannerFactoryTest {
         }
     }
 
+    @Test void syntheticCandidateChannelTracksOccupancyAndExpires() {
+        int size = 4096, rate = 8000;
+        var settings = new SignalScannerFactory.ScannerSettings(size, size, 25, 1, 1, 2, 32);
+        var random = new Random(9517);
+        try (var session = new StandardScannerFactory().open(rate, settings)) {
+            for (int window = 0; window < 4; window++) {
+                if (window == 1) {
+                    var candidate = session.latest().candidates().stream()
+                            .filter(c -> c.method().equals("LOCAL_MEDIAN") && Math.abs(c.peakOffsetHz() - 1000) < 3)
+                            .findFirst().orElseThrow();
+                    session.openCandidateChannel(new SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 1024), candidate.id(), 2);
+                }
+                float[] iq = new float[size * 2];
+                for (int n = 0; n < size; n++) {
+                    double phase = 2 * Math.PI * 1000 * (window * size + n) / rate;
+                    iq[2 * n] = (float) (0.03 * random.nextGaussian() + (window < 2 ? Math.cos(phase) : 0));
+                    iq[2 * n + 1] = (float) (0.03 * random.nextGaussian() + (window < 2 ? Math.sin(phase) : 0));
+                }
+                assertTrue(session.offer(new ComplexSampleBlock(iq, size, (long) window * size,
+                        Math.round(window * size * 1e9 / rate), rate)));
+                long expected = (long) window * size;
+                assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                    while ((session.latest() == null || session.latest().firstSample() < expected) && session.failure() == null) Thread.sleep(5);
+                });
+                assertNull(session.failure());
+                if (window == 1) {
+                    assertEquals(1, session.channels().getFirst().observedWindows());
+                    assertEquals(1.0, session.channels().getFirst().sampledOccupancy());
+                } else if (window == 2) {
+                    assertEquals(0.5, session.channels().getFirst().sampledOccupancy());
+                }
+            }
+            assertTrue(session.channels().isEmpty());
+        }
+    }
+
     @Test void retuneUpdatesOneChannelAndRejectsOutOfSpanWithoutChangingIt() {
         try (var session = new StandardScannerFactory().open(8000)) {
             session.setScanning(false);

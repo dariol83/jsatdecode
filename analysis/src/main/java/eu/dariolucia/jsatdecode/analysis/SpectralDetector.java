@@ -124,7 +124,8 @@ public final class SpectralDetector {
                 Region region = new Region(weightedOffset / weight, spectrum.frequencyOffset(peakBin),
                         (end - start) * spacing, weight * spacing, start, end - 1,
                         start == 0 || end == size, Method.LOCAL_MEDIAN,
-                        suspect ? null : ratioDb(peak, localMedian[peakBin]), suspect ? null : ratioDb(weight, referencePower));
+                        suspect ? null : ratioDb(peak, localMedian[peakBin]), suspect ? null : ratioDb(weight, referencePower),
+                        multiplePeaks(spectrum, start, end));
                 keepStrongest(regions, region, maxCandidates);
             }
             start = end;
@@ -185,6 +186,19 @@ public final class SpectralDetector {
         return Double.isFinite(result) ? result : null;
     }
 
+    /* Two distinct interior maxima with a separating lower bin. This does not
+       assert that either maximum represents a separate transmitter. */
+    private static boolean multiplePeaks(PowerSpectrum.Result spectrum, int start, int end) {
+        int maxima = 0;
+        for (int i = start; i < end; i++) {
+            double value = spectrum.density(i);
+            boolean left = i == start || value > spectrum.density(i - 1);
+            boolean right = i == end - 1 || value > spectrum.density(i + 1);
+            if (left && right && ++maxima >= 2) return true;
+        }
+        return false;
+    }
+
     /* Select the middle element without fully sorting every neighbourhood.
        Double.compare preserves the JDK sort ordering for non-finite inputs. */
     static double median(double[] values, int count) {
@@ -216,7 +230,7 @@ public final class SpectralDetector {
     /** A threshold extent; its bandwidth is not necessarily occupied bandwidth. */
     public record Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz,
                          double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method,
-                         Double peakToLocalMedianDb, Double excessToLocalMedianDb) {
+                         Double peakToLocalMedianDb, Double excessToLocalMedianDb, boolean possibleMultiplePeaks) {
         /** Validates finite measurements and an ordered nonnegative bin range. */
         public Region {
             Objects.requireNonNull(method);
@@ -230,7 +244,12 @@ public final class SpectralDetector {
         /** Creates a region without optional local-reference measurements. */
         public Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz,
                       double excessPower, int firstBin, int lastBin, boolean touchesEdge, Method method) {
-            this(centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, firstBin, lastBin, touchesEdge, method, null, null);
+            this(centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, firstBin, lastBin, touchesEdge, method, null, null, false);
+        }
+        /** Creates a region without an unresolved-peak indication. */
+        public Region(double centerOffsetHz, double peakOffsetHz, double thresholdWidthHz, double excessPower,
+                      int firstBin, int lastBin, boolean touchesEdge, Method method, Double peakToLocalMedianDb, Double excessToLocalMedianDb) {
+            this(centerOffsetHz, peakOffsetHz, thresholdWidthHz, excessPower, firstBin, lastBin, touchesEdge, method, peakToLocalMedianDb, excessToLocalMedianDb, false);
         }
     }
 

@@ -1,5 +1,13 @@
 # JSatDecode API
 
+Sources that can report a verified usable receive span may publish both
+`source.usable_lower_offset_hz` and `source.usable_upper_offset_hz` as finite
+numeric values in their monitoring snapshot, relative to the effective input
+centre. The bounds describe usable signal frequencies, not nominal RF filter
+bandwidth. Absence of both means unknown; partial or invalid bounds must not be
+treated as a verified span. Consumers must also enforce the effective Nyquist
+limit independently.
+
 `eu.dariolucia.jsatdecode:jsatdecode-api:0.1.0-SNAPSHOT` supplies the public
 source, decoder, distribution, frame, configuration, monitoring and tap
 contracts. It also contains reusable FFT, spectrum, UTC, bounded tap and metric

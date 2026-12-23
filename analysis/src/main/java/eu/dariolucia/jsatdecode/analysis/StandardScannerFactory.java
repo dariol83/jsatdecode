@@ -73,6 +73,10 @@ public final class StandardScannerFactory implements SignalScannerFactory {
             return ingress.openChannel(new ChannelBank.Config(request.offsetHz(), request.bandwidthHz(),
                     request.decimation(), request.taps(), request.historySamples()));
         }
+        @Override public long openCandidateChannel(ChannelRequest request, long candidateId, int holdWindows) {
+            return ingress.openCandidateChannel(new ChannelBank.Config(request.offsetHz(), request.bandwidthHz(),
+                    request.decimation(), request.taps(), request.historySamples()), candidateId, holdWindows);
+        }
         @Override public boolean closeChannel(long id) { return ingress.closeChannel(id); }
         @Override public boolean resetChannel(long id) { return ingress.resetChannel(id); }
         @Override public boolean retuneChannel(long id, double offsetHz) { return ingress.retuneChannel(id, offsetHz); }
@@ -81,7 +85,8 @@ public final class StandardScannerFactory implements SignalScannerFactory {
                 var c = status.config();
                 var request = new ChannelRequest(c.offsetHz(), c.bandwidthHz(), c.decimation(), c.taps(), c.historySamples());
                 return new ChannelStatus(status.id(), request, inputRate / c.decimation(), status.retainedSamples(),
-                        status.validSamples(), status.generation(), status.latestMeanPower());
+                        status.validSamples(), status.generation(), status.latestMeanPower(), status.candidateId(),
+                        status.holdWindows(), status.missedWindows(), status.observedWindows(), status.occupiedWindows());
             }).toList();
         }
         @Override public void monitorChannel(long id) { ingress.monitorChannel(id); }
@@ -109,6 +114,7 @@ public final class StandardScannerFactory implements SignalScannerFactory {
                 var suspect = masks.stream().filter(mask -> lower < mask.upperHz() && upper > mask.lowerHz())
                         .map(FrequencyMask::label).toList();
                 var quality = new java.util.ArrayList<>(track.qualityFlags());
+                if (region.possibleMultiplePeaks()) quality.add("POSSIBLE_UNRESOLVED_PEAKS");
                 if (region.method() == SpectralDetector.Method.LOCAL_MEDIAN && region.excessToLocalMedianDb() == null)
                     quality.add("NOISE_REFERENCE_SUSPECT");
                 return new Candidate(track.id(), track.status().name(), region.centerOffsetHz(), region.peakOffsetHz(),

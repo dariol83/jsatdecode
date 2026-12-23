@@ -282,15 +282,39 @@ Define a versioned analysis session/report schema early and extend compatibly. I
 
 ## 5. Phase 1 — Infrastructure, scanner and channel extraction
 
+### 5.0 Authoritative Phase 1 scope decisions
+
+The following decisions supersede conflicting Phase 1 wording in §§3–5:
+
+1. Extension infrastructure is an ID-bound `ServiceLoader` factory that
+   constructs an implementation behind an interface, as for sources. The
+   independent scanner-provider example and discovery checks are sufficient;
+   the novel-artifact, generic scheduler/display/export and hypothetical-label
+   exercise in §3.5 is not a Phase 1 deliverable.
+2. No headless analysis mode or deterministic headless replay is required.
+   Inspector must support replay using existing file-source providers. Existing
+   headless tests and exploratory tools may remain.
+3. Validate channels against a reported usable passband when available. If it
+   is unknown, explicitly report that status; do not treat nominal RF bandwidth
+   or Nyquist alone as a verified usable passband.
+4. Report potentially unresolved multi-peak regions and expose explicit links
+   between overlapping narrow and broad parent candidates without asserting
+   a common transmitter.
+5. Provide channel-specific sampled occupancy evidence and an explicit,
+   configurable candidate-loss hold/timeout policy. Manual channels remain
+   independent and do not follow unrelated candidates.
+6. Candidate activity uses the existing sampled-window pattern and fraction.
+   It is not a continuous-time duty cycle and does not claim burst boundaries.
+
 ### 5.1 Objectives and scope
 
-Deliver a fully usable first increment: opt-in scanner and tracked candidate display, manual and multiple channel selection, channel IQ extraction/monitoring, reusable engine and plug-in infrastructure. This phase shall not claim modulation, symbol-rate, frame, FEC or protocol identification. Implement an initial scanner/detector provider plus the minimum common artifact/provenance/lifecycle model so subsequent providers do not require changes to acquisition. Provide headless deterministic test and replay entry points (test harness or small analysis CLI using the existing source factories, without a Swing dependency), not a duplicate IQ reader. Add a minimal registration/discovery test plug-in as specified in §3.5. Include integration into the Inspector deployment with analysis off by default.
+Deliver a fully usable first increment: opt-in scanner and tracked candidate display, manual and multiple channel selection, channel IQ extraction/monitoring and ID-bound scanner factory service infrastructure. This phase shall not claim modulation, symbol-rate, frame, FEC or protocol identification. Replay uses existing file-source providers in Inspector; no headless analysis mode is required. Include integration into the Inspector deployment with analysis off by default.
 
 ### 5.2 Scanner implementation
 
 - Use the existing complex FFT/window utilities on contiguous effective-rate IQ windows. Compute a documented linear-power PSD (including window energy/FFT/sample-rate normalization where using power/Hz); use linear units for power averaging, and convert to dB only for reporting/detection comparisons. The existing display may use different averaging modes and uncalibrated relative bin powers: do not reinterpret them as absolute power or change them. Document relative dBFS/power normalization, equivalent noise bandwidth, frequency bin spacing versus resolution and edge validity. Do not report dBm without calibrated input conversion. Make scanner FFT size/overlap/dwell/update rate independent of display, constrained by resource policy.
 - Estimate the local noise floor robustly (guarded neighbouring bins, median/quantile and robust smoothing or a CFAR-like method), avoiding inclusion of signal regions and known unusable bins. Account for broad signals/occupied neighbourhoods: flag unreliable noise reference rather than invent SNR. Apply threshold/hysteresis and persistence suitable for narrow and broader candidates; combine a fast temporal detector with a longer average where feasible. Support configurable minimum bandwidth, dwell/occupancy, threshold above local noise, maximum missed updates and candidate count. Avoid chopping short detectable bursts by unconditional long averaging. Track matched detection quality and observation duration.
-- Group contiguous above-threshold regions, close small gaps only by documented criteria and detect/flag separated peaks or plausible related sideband groups. Keep narrow peaks and possible parent group separately linked instead of assuming they are one modulated signal. Allow nearby distinguishable candidates, and report overlap/unresolvable candidates. Estimate occupied bandwidth with explicit method (e.g. 99% of noise-subtracted signal power over a defined region, or threshold-based extent), plus frequency centroid, peak frequency and uncertainty/quality. Never treat a PSD peak as universally the carrier. Provide relative integrated SNR over a defined bandwidth when justified, distinct from peak-to-local-noise ratio. Estimate continuous/burst activity from time-indexed energy windows.
+- Group contiguous above-threshold regions, close small gaps only by documented criteria and detect/flag separated peaks or plausible related sideband groups. Keep narrow peaks and possible parent group separately linked instead of assuming they are one modulated signal. Allow nearby distinguishable candidates, and report overlap/unresolvable candidates. Estimate occupied bandwidth with explicit method (e.g. 99% of noise-subtracted signal power over a defined region, or threshold-based extent), plus frequency centroid, peak frequency and uncertainty/quality. Never treat a PSD peak as universally the carrier. Provide relative integrated SNR over a defined bandwidth when justified, distinct from peak-to-local-noise ratio. Report activity from sampled analysis windows, without claiming continuous-time duty cycle.
 - Provide configurable masks/quality flags for centre DC artefact, Nyquist/filter roll-off regions, known interference lines/combs and overload/clipping conditions. Do not assume every centre signal or regular spacing is interference. A candidate at a mask remains inspectable manually (if valid acquired data) and can be marked suspect. DC removal/notches (when added) must be explicit, reversible analysis transformations; no alteration to original recording. Avoid fixed 31 kHz/5 Hz/mission-specific assumptions; provide general periodic interference analysis later. Distinguish no signal detected from data invalid.
 - Implement tracking across observations (stable IDs, nearest compatible frequency/bandwidth/motion, missed updates, merge/split semantics), accounting for drift. Report `NEW`, `TRACKED`, `STALE`, `LOST` or equivalent separately from signal class. Bound candidate count and expiry with priority policy. Maintain a selected channel session even if candidate temporarily disappears, per configurable hold/timeout and without following an unrelated signal. A lost candidate does not become negative modulation evidence. Manual edit/selection is explicit and has well-defined reset/identity semantics.
 
@@ -305,7 +329,7 @@ Deliver a fully usable first increment: opt-in scanner and tracked candidate dis
 | ID | Test and acceptance condition |
 |---|---|
 | P1-G01 | All existing baseline reactor, Inspector, source, recorder, spectrum, settings, drop-sample, deployment and integration tests pass or preserve explicitly documented unrelated baseline exceptions. No new existing-function regression. Test both launch modes and current preferences; disabled mode and no providers installed operate normally. |
-| P1-G02 | Provider discovery (SPI descriptors, duplicate/incompatible provider handling, exception and cancellation), modular/classpath and independent headless consumer tests pass. No dependency cycle and no forced provider dependency in source, core decoder runtime or baseline CLI. |
+| P1-G02 | Provider discovery (SPI descriptors, duplicate/incompatible provider handling, exception and cancellation), modular/classpath and independent factory-service integration tests pass. No dependency cycle and no forced provider dependency in source, core decoder runtime or baseline CLI. |
 | P1-G03 | Deterministic fixtures: single/multi CW, modulated narrowband/broadband, DC, noise-only, close/overlapping signals, drift, burst and edge candidates. On a committed *reference easy-case suite* (well-separated in-band signals above local noise, agreed SNR/dwell and known bandwidth), detect all expected candidates, no unexpected tracks above configured persistence threshold; centre error <= max(2 bins, documented estimator uncertainty) for stationary single carriers and comparable bounded error for symmetric modulated signals. Quantify bandwidth accuracy at the defined method versus reference (target <= max(2 bins, 10% reference bandwidth) on qualified bandlimited cases). Document ambiguous overlaps and measured false alarm/recall at additional SNRs; no blanket promise in weak cases. Establish fixtures and thresholds before tuning. |
 | P1-G04 | Independent DDC/filter tests with positive/negative offsets, complex tones, near-band edges, varying block sizes, filter state and continuous NCO: extracted frequency/sign, sample counts, group delay and passband/stopband match mathematical reference/declared design tolerances (e.g. initial passband ripple <=0.5 dB, stopband rejection >=60 dB when chosen filter specification supports this). One large block vs arbitrarily partitioned input yields equivalent outputs within documented numerical tolerance. Aliased out-of-channel tones rejected by specified stopband. |
 | P1-G05 | Multi-channel selection, independent cancellation, candidate loss/reappearance, source EOF/error, connect/disconnect, retune, source settings and analysis overload tests: no cross-session contamination, stale publication, unbounded queue or leaked lease. Inject discontinuities and verify reset/mapped ordering. Legacy and leased sources both work. |
@@ -313,7 +337,7 @@ Deliver a fully usable first increment: opt-in scanner and tracked candidate dis
 | P1-G07 | Desktop checks for selection, overlay, correct frequency coordinates, sorting, controls/visibility, independent recording, settings migration, responsive updates and cleanup; exercise maximum existing FFT and independent dB/linear averaging modes. Existing UI tests retained; include new headless view-model checks. |
 | P1-G08 | Real-signal qualification: user-provided wideband capture(s) with known channels and artefacts; compare discovered frequencies, occupancy and channel IQ with reference/spectrum or independent extraction; record false positives/misses. Live paced test and resource baseline per §2.4; live hardware gate may be deferred only per §0.2. |
 
-**Deliverables:** infrastructure and documented API/extension guide skeleton; scanner/DSP provider and tests; Inspector UI, configuration and packaging; headless replay test entry; per-phase report with baseline comparisons and capture qualification. Do not begin Phase 2 until gate passed/authorized deferrals recorded.
+**Deliverables:** documented scanner factory SPI; scanner/DSP provider and tests; Inspector UI, configuration, file replay and packaging; per-phase report with baseline comparisons and capture qualification. Do not begin Phase 2 until gate passed/authorized deferrals recorded.
 
 ---
 

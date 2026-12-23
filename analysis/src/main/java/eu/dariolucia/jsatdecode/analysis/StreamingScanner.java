@@ -25,6 +25,9 @@ public final class StreamingScanner {
     private long expectedIndex, windowIndex, windowTime, generation, anchorIndex, anchorTime;
     private boolean anchored;
 
+    /** FFT window length, in input samples. */
+    public int fftSize() { return size; }
+
     /**
      * Creates bounded scanner state, allocating one interleaved IQ window.
      * @param sampleRate effective complex input samples per second

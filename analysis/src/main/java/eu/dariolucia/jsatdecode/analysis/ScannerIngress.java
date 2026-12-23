@@ -149,6 +149,11 @@ public final class ScannerIngress implements AutoCloseable {
     public long openChannel(ChannelBank.Config config) {
         return command(bank -> bank.add(config), bank -> bank::remove);
     }
+    /** Opens a candidate-bound channel with a hold measured in valid scanner windows. */
+    public long openCandidateChannel(ChannelBank.Config config, long candidateId, int holdWindows) {
+        if (candidateId < 1) throw new IllegalArgumentException("Invalid candidate ID");
+        return command(bank -> bank.add(config, candidateId, holdWindows), bank -> bank::remove);
+    }
     /** Removes a channel on the worker; called by a management thread. */
     public boolean closeChannel(long id) { return command(bank -> bank.remove(id), ignored -> value -> { }); }
     /** Resets one channel on the worker; called by a management thread. */
@@ -227,9 +232,11 @@ public final class ScannerIngress implements AutoCloseable {
     private void process(IqSampleView view) {
         ScanMode mode = scanMode.get();
         if (mode.revision != workerRevision) { scanner.reset(); workerRevision = mode.revision; }
-        if (mode.enabled) publish(scanner.accept(view), mode.revision);
+        StreamingScanner.Batch batch = mode.enabled ? scanner.accept(view) : null;
         if (channelBank != null && !channelStatuses.get().isEmpty()) {
-            var statuses = channelBank.process(view);
+            channelBank.process(view);
+            if (batch != null) for (var observation : batch.observations()) channelBank.observe(observation, scanner.fftSize());
+            var statuses = channelBank.statuses();
             channelStatuses.set(statuses);
             long id = monitoredChannel.get();
             var status = statuses.stream().filter(value -> value.id() == id).findFirst().orElse(null);
@@ -246,6 +253,7 @@ public final class ScannerIngress implements AutoCloseable {
                 }
             }
         }
+        if (batch != null) publish(batch, mode.revision);
     }
 
     private void publish(StreamingScanner.Batch batch, long revision) {

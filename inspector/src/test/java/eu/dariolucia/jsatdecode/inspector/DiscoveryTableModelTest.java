@@ -36,8 +36,8 @@ class DiscoveryTableModelTest {
         var touching = new SignalScannerFactory.Candidate(3, "NEW", 11, 11, 2, 1, false, "LOCAL_MEDIAN", 0, 10, 12);
         var lost = new SignalScannerFactory.Candidate(4, "LOST", 0, 0, 2, 1, false, "LOCAL_MEDIAN", 0, -1, 1);
         model.setCandidates(List.of(wide, narrow, touching, lost));
-        assertEquals("GLOBAL_COARSE overlap: 2", model.getValueAt(0, 5));
-        assertEquals("LOCAL_MEDIAN overlap: 1", model.getValueAt(1, 5));
+        assertEquals("GLOBAL_COARSE overlap: 2 possible parent/child: 1/2", model.getValueAt(0, 5));
+        assertEquals("LOCAL_MEDIAN overlap: 1 possible parent/child: 1/2", model.getValueAt(1, 5));
         assertEquals("LOCAL_MEDIAN", model.getValueAt(2, 5));
         assertEquals("LOCAL_MEDIAN", model.getValueAt(3, 5));
     }
@@ -49,6 +49,21 @@ class DiscoveryTableModelTest {
         var model = new DiscoveryTableModel();
         model.setCandidates(rows);
         assertEquals("LOCAL_MEDIAN overlap: 2, 3, 4, 5 (+2 more)", model.getValueAt(0, 5));
+    }
+
+    @Test void parentLinksAreGeometricBoundedAndExcludeStaleCandidates() {
+        var parent = new SignalScannerFactory.Candidate(1, "TRACKED", 0, 0, 20, 1, false, "GLOBAL_COARSE", 0, -10, 10);
+        var first = new SignalScannerFactory.Candidate(2, "NEW", -2, -2, 2, 1, false, "LOCAL_MEDIAN", 0, -3, -1);
+        var second = new SignalScannerFactory.Candidate(3, "TRACKED", 2, 2, 2, 1, false, "LOCAL_MEDIAN", 0, 1, 3);
+        var stale = new SignalScannerFactory.Candidate(4, "STALE", 0, 0, 2, 1, false, "LOCAL_MEDIAN", 0, -1, 1);
+        var outside = new SignalScannerFactory.Candidate(5, "NEW", 20, 20, 2, 1, false, "LOCAL_MEDIAN", 0, 19, 21);
+        var candidates = List.of(second, stale, parent, outside, first);
+        var limited = eu.dariolucia.jsatdecode.api.analysis.CandidateRelations.parents(candidates, 1);
+        assertTrue(limited.truncated());
+        assertEquals(List.of(new eu.dariolucia.jsatdecode.api.analysis.CandidateRelations.ParentLink(1, 2)), limited.links());
+        var complete = eu.dariolucia.jsatdecode.api.analysis.CandidateRelations.parents(candidates, 8);
+        assertFalse(complete.truncated());
+        assertEquals(2, complete.links().size());
     }
 
     @Test void activityDescriptionsReflectOnlyObservedWindows() {
