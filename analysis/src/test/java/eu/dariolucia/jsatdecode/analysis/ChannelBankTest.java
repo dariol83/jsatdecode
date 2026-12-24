@@ -6,6 +6,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Checks independent channels, bounded history, input mapping and resets. */
 class ChannelBankTest {
+    @Test void invalidInputCannotPartiallyAdvanceAnyChannel() {
+        var bank = new ChannelBank(8000, 2, 16384);
+        long first = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024));
+        long second = bank.add(new ChannelBank.Config(-1000, 600, 4, 127, 1024));
+        bank.process(new ComplexSampleBlock(new float[2048], 1024, 0, 0, 8000));
+        var before = bank.statuses();
+        float[] invalid = new float[2048];
+        invalid[invalid.length - 1] = Float.NaN;
+        assertThrows(IllegalArgumentException.class,
+                () -> bank.process(new ComplexSampleBlock(invalid, 1024, 1024, 0, 8000)));
+        assertEquals(before, bank.statuses());
+        assertEquals(256, bank.history(first).size());
+        assertEquals(256, bank.history(second).size());
+        bank.process(new ComplexSampleBlock(new float[2048], 1024, 1024, 0, 8000));
+        assertEquals(512, bank.history(first).size());
+        assertEquals(512, bank.history(second).size());
+    }
+
     @Test void unreliableBroadbandReferenceDoesNotFreezeAnUnrelatedChannel() {
         int size = 1024;
         double[] i = new double[size], q = new double[size];

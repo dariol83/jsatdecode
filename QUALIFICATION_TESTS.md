@@ -1,5 +1,11 @@
 # Qualification test record
 
+## 2026-12-24: concurrency and performance follow-up
+
+See [`qualification/signal-analysis/PHASE1_CONCURRENCY_PERFORMANCE_20261224.md`](qualification/signal-analysis/PHASE1_CONCURRENCY_PERFORMANCE_20261224.md)
+for the latest session, source-update and load investigation, plus remaining
+qualification work. Full qualification remains open.
+
 ## 2026-12-24: additional non-hardware qualification
 
 See [`qualification/signal-analysis/PHASE1_SYNTHETIC_EXTENDED_20261224.md`](qualification/signal-analysis/PHASE1_SYNTHETIC_EXTENDED_20261224.md)

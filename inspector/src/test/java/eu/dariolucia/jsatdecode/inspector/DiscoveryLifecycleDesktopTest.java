@@ -106,6 +106,72 @@ class DiscoveryLifecycleDesktopTest {
         }
     }
 
+    @Test void repeatedSourceRetunesStopAnalysisBeforeUpdatingAndPermitRestart(@TempDir Path directory) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "Requires a graphical desktop");
+        try (var server = new InspectorReceiverTest.IiodServer(8192, true)) {
+            var defaults = InspectorSettings.defaults();
+            var initial = new InspectorSettings("127.0.0.1:" + server.port(), 137100000, 2000000,
+                    500000, 1, 42, 16384, -140, 0, defaults.window(), 15, 4096, 2,
+                    directory, false, 1280, 850);
+            var delivered = new java.util.concurrent.atomic.AtomicLong();
+            var receiver = InspectorReceiver.withBorrowedAnalysis(initial, view -> delivered.addAndGet(view.complexSamples()));
+            receiver.start();
+            server.release.countDown();
+            var holder = new AtomicReference<Object>();
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    Class<?> type = Class.forName(JSatInspector.class.getName() + "$Session");
+                    var constructor = type.getDeclaredConstructor(InspectorPreferences.class, InspectorSettings.class);
+                    constructor.setAccessible(true);
+                    holder.set(constructor.newInstance(new InspectorPreferences(directory.resolve("settings.properties")), initial));
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            Object controller = holder.get();
+            var actions = (InspectorWindow.Actions) controller;
+            var management = (ScheduledExecutorService) field(controller, "management").get(controller);
+            field(controller, "receiver").set(controller, receiver);
+            try {
+                for (int n = 0; n < 8; n++) {
+                    SwingUtilities.invokeAndWait(actions::startDiscovery);
+                    management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                    var scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
+                    assertNotNull(scanner, "scanner restart failed");
+                    scanner.openChannel(new SignalScannerFactory.ChannelRequest(10000, 6000, 16, 511, 256));
+                    assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                        while (scanner.load().acceptedBlocks() == 0 && scanner.failure() == null) Thread.sleep(2);
+                    });
+                    assertNull(scanner.failure());
+                    var previous = InspectorSources.selection(receiver.settings());
+                    var values = new java.util.LinkedHashMap<>(previous.properties());
+                    String frequency = Long.toString(137100000L + (n + 1) * 1000L);
+                    values.put("frequency", frequency);
+                    var requested = receiver.settings().withSource(new InspectorSourceSettings(previous.id(), values, previous.softwareDecimation()));
+                    var stoppedBeforeWrite = new java.util.concurrent.atomic.AtomicBoolean();
+                    server.onFrequencyWrite = () -> {
+                        try {
+                            stoppedBeforeWrite.set(field(controller, "discovery").get(controller) == null
+                                    && !scanner.offer(new ComplexSampleBlock(new float[2], 1, 0, 0, 500000)));
+                        } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+                    };
+                    SwingUtilities.invokeAndWait(() -> actions.updateSource(requested));
+                    management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                    server.onFrequencyWrite = null;
+                    assertTrue(stoppedBeforeWrite.get(), "old scanner was active when the source frequency was written");
+                    assertNull(field(controller, "discovery").get(controller), "old scanner survived source update");
+                    assertEquals(frequency, receiver.settings().source().properties().get("frequency"));
+                    assertTrue(receiver.running());
+                    assertNull(receiver.failure());
+                }
+                assertTrue(delivered.get() > 0);
+            } finally {
+                SwingUtilities.invokeAndWait(() -> actions.close(receiver.settings()));
+                assertTrue(management.awaitTermination(15, TimeUnit.SECONDS));
+                SwingUtilities.invokeAndWait(() -> {});
+                receiver.close();
+            }
+        }
+    }
+
     private static Field field(Object object, String name) throws ReflectiveOperationException {
         Field field = object.getClass().getDeclaredField(name);
         field.setAccessible(true);

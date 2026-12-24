@@ -357,13 +357,15 @@ public final class InspectorReceiverTest {
     /* Local IIOD peer exercises the unchanged network adapter rather than a fake
        receiver. First READBUF waits until storage is attached, the next waits
        until intentional socket cancellation. No timing-sensitive sample loss. */
-    private static final class IiodServer implements AutoCloseable {
+    static final class IiodServer implements AutoCloseable {
         private final ServerSocket listener = new ServerSocket(0, 1, InetAddress.getLoopbackAddress());
         final CountDownLatch release = new CountDownLatch(1);
         private final Thread worker = new Thread(this::run, "inspector-test-iiod");
-        private volatile Socket peer;
+        private volatile Socket peer, controlPeer;
+        private volatile Thread controlWorker;
         private volatile Throwable failure;
         private volatile int readsSent;
+        volatile Runnable onFrequencyWrite;
         private final int totalReads;
         private final boolean paced;
         private volatile long maximumLagNanos;
@@ -375,6 +377,8 @@ public final class InspectorReceiverTest {
         private void run() {
             try (Socket socket = listener.accept()) {
                 peer = socket;
+                controlWorker = new Thread(this::serveControl, "inspector-test-iiod-control");
+                controlWorker.start();
                 socket.setTcpNoDelay(true);
                 InputStream input = socket.getInputStream();
                 OutputStream output = socket.getOutputStream();
@@ -392,7 +396,10 @@ public final class InspectorReceiverTest {
                     } else if (command.startsWith("WRITE ")) {
                         int split = command.lastIndexOf(' ');
                         int length = Integer.parseInt(command.substring(split + 1));
-                        values.put(command.substring(6, split), input.readNBytes(length));
+                        String key = command.substring(6, split);
+                        values.put(key, input.readNBytes(length));
+                        Runnable observer = onFrequencyWrite;
+                        if (observer != null && key.endsWith(" frequency")) observer.run();
                         send(output, length + "\n");
                     } else if (command.startsWith("READ ")) {
                         byte[] value = command.endsWith(" frequency") ? "137100001".getBytes(StandardCharsets.US_ASCII) : values.get(command.substring(5));
@@ -422,6 +429,38 @@ public final class InspectorReceiverTest {
                     } else throw new IOException("Unexpected IIOD request: " + command);
                 }
             } catch (SocketException ignored) { /* Intentional management cancellation. */ }
+            catch (Throwable e) { failure = e; }
+        }
+
+        private void serveControl() {
+            try {
+                while (!listener.isClosed()) {
+                    try (Socket socket = listener.accept()) {
+                        controlPeer = socket;
+                        InputStream input = socket.getInputStream();
+                        OutputStream output = socket.getOutputStream();
+                        Map<String, byte[]> values = new HashMap<>();
+                        for (String command; (command = line(input)) != null;) {
+                            if (command.startsWith("TIMEOUT ") || command.startsWith("SET ")) send(output, "0\n");
+                            else if (command.startsWith("WRITE ")) {
+                                int split = command.lastIndexOf(' ');
+                                int length = Integer.parseInt(command.substring(split + 1));
+                                String key = command.substring(6, split);
+                                values.put(key, input.readNBytes(length));
+                                Runnable observer = onFrequencyWrite;
+                                if (observer != null && key.endsWith(" frequency")) observer.run();
+                                send(output, length + "\n");
+                            } else if (command.startsWith("READ ")) {
+                                byte[] value = command.endsWith(" frequency") ? "137100001".getBytes(StandardCharsets.US_ASCII) : values.get(command.substring(5));
+                                if (value == null) throw new IOException("No control attribute: " + command);
+                                send(output, value.length + "\n");
+                                output.write(value);
+                                send(output, "\n");
+                            } else throw new IOException("Unexpected IIOD control request: " + command);
+                        }
+                    }
+                }
+            } catch (SocketException ignored) { /* Intentional cancellation. */ }
             catch (Throwable e) { failure = e; }
         }
 
@@ -456,7 +495,10 @@ public final class InspectorReceiverTest {
             release.countDown();
             listener.close();
             if (peer != null) peer.close();
+            if (controlPeer != null) controlPeer.close();
             worker.join(5000);
+            if (controlWorker != null) controlWorker.join(5000);
+            if (controlWorker != null && controlWorker.isAlive()) throw new AssertionError("IIOD control server leaked");
             if (worker.isAlive()) throw new AssertionError("IIOD test server leaked");
             if (failure != null) throw new AssertionError("IIOD test server failed", failure);
         }
