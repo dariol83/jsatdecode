@@ -31,4 +31,31 @@ class ChannelRequestPlannerTest {
         assertThrows(IllegalArgumentException.class, () -> ChannelRequestPlanner.plan(1_000_000, 490_000, 20_000));
         assertThrows(IllegalArgumentException.class, () -> ChannelRequestPlanner.plan(1_000_000, 0, Double.NaN));
     }
+
+    @Test void plannedFiltersCoverRatesBandwidthsAndBothNyquistEdges() {
+        var factory = DiscoveryProviders.discover().providers().stream()
+                .filter(p -> p.descriptor().id().equals("jsatdecode.local-median")).findFirst().orElseThrow().factory();
+        int accepted = 0;
+        for (double rate : new double[]{8000, 48000, 500000, 2_000_000}) {
+            try (var session = factory.open(rate)) {
+                session.setScanning(false);
+                for (double fraction : new double[]{0.02, 0.05, 0.10, 0.20}) {
+                    double bandwidth = rate * fraction;
+                    var center = ChannelRequestPlanner.plan(rate, 0, bandwidth);
+                    double stop = 0.9 * rate / (2 * center.decimation());
+                    double nearEdge = rate / 2 - stop - rate * 0.005;
+                    for (int sign : new int[]{-1, 1}) {
+                        var request = ChannelRequestPlanner.plan(rate, sign * nearEdge, bandwidth);
+                        long id = session.openChannel(request);
+                        assertEquals(request, session.channels().getFirst().request());
+                        assertTrue(session.closeChannel(id));
+                        accepted++;
+                        assertThrows(IllegalArgumentException.class,
+                                () -> ChannelRequestPlanner.plan(rate, sign * (rate / 2 - stop + rate * 0.001), bandwidth));
+                    }
+                }
+            }
+        }
+        assertEquals(32, accepted);
+    }
 }

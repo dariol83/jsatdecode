@@ -9,6 +9,95 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Exercises the public scanner provider with bounded synthetic IQ input. */
 class StandardScannerFactoryTest {
+    @Test void simultaneousSessionsKeepEpochsAndChannelLifecyclesIndependent() {
+        int size = 4096, rate = 8192;
+        var settings = new SignalScannerFactory.ScannerSettings(size, size, 25, 1, 1, 1, 16);
+        try (var first = new StandardScannerFactory().open(rate, settings);
+             var second = new StandardScannerFactory().open(rate, settings)) {
+            long firstChannel = first.openChannel(new SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 1024));
+            long secondChannel = second.openChannel(new SignalScannerFactory.ChannelRequest(-1000, 600, 4, 127, 1024));
+            assertTrue(first.offer(noisyTone(size, rate, 0, 1000, 318)));
+            assertTrue(second.offer(noisyTone(size, rate, 0, -1000, 319)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while ((first.latest() == null || second.latest() == null) && first.failure() == null && second.failure() == null) Thread.sleep(5);
+            });
+            assertNull(first.failure()); assertNull(second.failure());
+            assertTrue(first.latest().candidates().stream().anyMatch(c -> Math.abs(c.peakOffsetHz() - 1000) < 3));
+            assertTrue(second.latest().candidates().stream().anyMatch(c -> Math.abs(c.peakOffsetHz() + 1000) < 3));
+            long firstGeneration = first.latest().generation();
+            long secondGeneration = second.latest().generation();
+            first.setScanning(false);
+            assertTrue(first.offer(noisyTone(size, rate, size, 1000, 320)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while (first.load().processedBlocks() < 2 && first.failure() == null) Thread.sleep(5);
+            });
+            assertNull(first.latest(), "disabled scanner must not expose old results");
+            assertNotNull(first.channelData(firstChannel));
+            first.setScanning(true);
+            assertTrue(first.offer(noisyTone(size, rate, 2 * size, 1000, 321)));
+            assertTrue(second.offer(noisyTone(size, rate, size, -1000, 322)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while ((first.latest() == null || first.latest().firstSample() < 2L * size
+                        || second.latest().firstSample() < size) && first.failure() == null && second.failure() == null) Thread.sleep(5);
+            });
+            assertNull(first.failure()); assertNull(second.failure());
+            assertTrue(first.latest().generation() > firstGeneration);
+            assertEquals(secondGeneration, second.latest().generation());
+            assertTrue(first.closeChannel(firstChannel));
+            assertTrue(first.channels().isEmpty());
+            assertEquals(secondChannel, second.channels().getFirst().id());
+            first.close();
+            assertTrue(second.offer(noisyTone(size, rate, 2 * size, -1000, 323)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while (second.latest().firstSample() < 2L * size && second.failure() == null) Thread.sleep(5);
+            });
+            assertNull(second.failure());
+            assertTrue(second.latest().candidates().stream().anyMatch(c -> Math.abs(c.peakOffsetHz() + 1000) < 3));
+        }
+    }
+
+    private static ComplexSampleBlock noisyTone(int size, int rate, long first, int frequency, long seed) {
+        float[] iq = new float[size * 2];
+        var random = new Random(seed);
+        for (int n = 0; n < size; n++) {
+            double phase = 2 * Math.PI * frequency * (first + n) / rate;
+            iq[2*n] = (float) (Math.cos(phase) + 0.02 * random.nextGaussian());
+            iq[2*n+1] = (float) (Math.sin(phase) + 0.02 * random.nextGaussian());
+        }
+        return new ComplexSampleBlock(iq, size, first, Math.round(first * 1e9 / rate), rate);
+    }
+
+    @Test void repeatedStartRetuneStopCyclesReleaseScannerWorkers() {
+        int size = 4096, rate = 8192;
+        var settings = new SignalScannerFactory.ScannerSettings(size, size, 25, 1, 1, 1, 16);
+        long baselineWorkers = scannerWorkers();
+        for (int cycle = 0; cycle < 16; cycle++) {
+            try (var session = new StandardScannerFactory().open(rate, settings)) {
+                session.setScanning(false);
+                long id = session.openChannel(new SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 1024));
+                assertTrue(session.offer(noisyTone(size, rate, 0, 1000, 41000 + cycle)));
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.load().processedBlocks() < 1 && session.failure() == null) Thread.sleep(5);
+                });
+                assertNull(session.failure());
+                assertTrue(session.retuneChannel(id, -1000));
+                session.setScanning(true);
+                assertTrue(session.offer(noisyTone(size, rate, size, -1000, 42000 + cycle)));
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.latest() == null && session.failure() == null) Thread.sleep(5);
+                });
+                assertNull(session.failure());
+                assertTrue(session.latest().candidates().stream().anyMatch(c -> Math.abs(c.peakOffsetHz() + 1000) < 3));
+            }
+        }
+        assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+            while (scannerWorkers() > baselineWorkers) Thread.sleep(5);
+        });
+    }
+
+    private static long scannerWorkers() {
+        return Thread.getAllStackTraces().keySet().stream().filter(t -> t.isAlive() && t.getName().equals("signal-scanner")).count();
+    }
     @Test void createsSessionAndReportsRelativeTone() {
         var factory = new StandardScannerFactory();
         assertEquals(SignalScannerFactory.SPI_VERSION, factory.descriptor().spiVersion());

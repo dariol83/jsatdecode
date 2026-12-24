@@ -1,5 +1,12 @@
 # Phase 1 synthetic qualification record — 2026-12-23
 
+**Later qualification correction:** the paced harness in this historical run
+closed the scanner without first draining accepted queued input. The reported
+drop counts cover rejected offers and may omit accepted blocks discarded on
+close; they are lower bounds on unprocessed input. The later
+`PHASE1_SYNTHETIC_EXTENDED_20261224.md` uses an explicit drain and checks
+accepted versus processed blocks before closing.
+
 ## Scope and environment
 
 Starting revision `6fcecc11cc2b0c26e2b9480ad9deb07e3d96765a` on `analyser`; changes in this commit. Linux x86-64, kernel 6.18.64, AMD EPYC 9V74, 9 logical processors available, Azul Zulu JDK 25.0.2 and Maven 3.9.11. This is a shared/containerised environment, not a defined ground-station reference computer. No real capture or SDR was used in this run. Full acceptance remains subject to the gate requirements in `Analyser_Implementation_Prompt.md` §5.4 and the scope decisions in §5.0.

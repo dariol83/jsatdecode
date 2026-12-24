@@ -32,6 +32,35 @@ class PhaseOneSyntheticMatrixTest {
             assertTrue(batch.observations().stream().allMatch(o -> o.tracks().tracks().isEmpty()), "seed " + seed);
         }
     }
+
+    @Test void noiseOnlyControlsAtLargerFftSizesHaveNoPersistentTracks() {
+        for (int size : new int[]{4096, 16384}) for (int seed = 0; seed < 4; seed++) {
+            var random = new Random(71500L + seed);
+            float[] iq = new float[4 * size * 2];
+            for (int n = 0; n < iq.length; n++) iq[n] = (float) (0.1 * random.nextGaussian());
+            var scanner = new StreamingScanner(size, size, WindowFunction.HANN,
+                    new SpectralDetector(32, 3, 25, 1, 32), new CandidateTracker(4, 2, 1, 32));
+            var observations = scanner.accept(new ComplexSampleBlock(iq, 4 * size, 0, 0, size)).observations();
+            assertTrue(observations.stream().allMatch(o -> o.tracks().tracks().isEmpty()),
+                    "FFT=" + size + " seed=" + seed);
+        }
+    }
+
+    @Test void noiseOnlyControlsAtMaximumFftHaveNoPersistentTracks() {
+        int size = 131072;
+        for (int seed = 0; seed < 2; seed++) {
+            var random = new Random(79500L + seed);
+            var scanner = new StreamingScanner(size, size, WindowFunction.HANN,
+                    new SpectralDetector(32, 3, 25, 1, 32), new CandidateTracker(4, 2, 1, 32));
+            for (int frame = 0; frame < 2; frame++) {
+                float[] iq = new float[size * 2];
+                for (int n = 0; n < iq.length; n++) iq[n] = (float) (0.1 * random.nextGaussian());
+                var observation = scanner.accept(new ComplexSampleBlock(iq, size, (long) frame * size,
+                        frame * 1_000_000_000L, size)).observations().getFirst();
+                assertTrue(observation.tracks().tracks().isEmpty(), "maximum FFT seed=" + seed + " frame=" + frame);
+            }
+        }
+    }
     @Test void twoSeparatedCarriersIncludingDcHaveCorrectCentres() {
         for (int seed = 0; seed < 10; seed++) {
             var batch = scanner().accept(tones(3, new double[][]{{0,150},{0,150},{0,150}}, seed));
@@ -168,6 +197,33 @@ class PhaseOneSyntheticMatrixTest {
             maxError = Math.max(maxError, error);
         }
         System.out.printf(java.util.Locale.ROOT, "Fractional CW: 50/50 detected; false tracks=0; max centre error=%.6f bins%n", maxError);
+    }
+
+    @Test void measuresRecallAndFalseTracksForFractionalTonesAcrossSnrAndFrequency() {
+        double[] amplitudes = {0.05, 0.1, 0.2, 0.4};
+        double[] frequencies = {-430.25, 0.25, 420.25};
+        for (double amplitude : amplitudes) {
+            int detections = 0, falseTracks = 0;
+            for (double frequency : frequencies) for (int seed = 0; seed < 10; seed++) {
+                var noise = new Random(84000L + seed);
+                float[] iq = new float[4 * N * 2];
+                for (int n = 0; n < 4 * N; n++) {
+                    double phase = 2 * Math.PI * frequency * n / N;
+                    iq[2*n] = (float) (amplitude * Math.cos(phase) + 0.1 * noise.nextGaussian());
+                    iq[2*n+1] = (float) (amplitude * Math.sin(phase) + 0.1 * noise.nextGaussian());
+                }
+                var scanner = new StreamingScanner(N, N, WindowFunction.HANN,
+                        new SpectralDetector(32, 3, 25, 1, 32), new CandidateTracker(4, 2, 1, 32));
+                var tracks = scanner.accept(new ComplexSampleBlock(iq, 4 * N, 0, 0, N)).observations().getLast().tracks().tracks();
+                if (tracks.stream().anyMatch(t -> t.status() != CandidateTracker.Status.LOST
+                        && Math.abs(t.region().centerOffsetHz() - frequency) <= 2)) detections++;
+                falseTracks += (int) tracks.stream().filter(t -> t.status() != CandidateTracker.Status.LOST
+                        && Math.abs(t.region().centerOffsetHz() - frequency) > 2).count();
+            }
+            System.out.printf(java.util.Locale.ROOT, "Fractional CW SNR=%.2f dB recall=%d/30 falseTracks=%d%n",
+                    10 * Math.log10(amplitude * amplitude / 0.02), detections, falseTracks);
+            if (amplitude == 0.4) { assertEquals(30, detections); assertEquals(0, falseTracks); }
+        }
     }
 
     @Test void associationKeepsBothCompatibleTracksInAmbiguousTwoToneUpdate() {

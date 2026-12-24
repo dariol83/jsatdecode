@@ -1,5 +1,12 @@
 # Qualification test record
 
+## 2026-12-24: additional non-hardware qualification
+
+See [`qualification/signal-analysis/PHASE1_SYNTHETIC_EXTENDED_20261224.md`](qualification/signal-analysis/PHASE1_SYNTHETIC_EXTENDED_20261224.md)
+for the latest synthetic, simulated-source, graphical and load results, the
+coarse-detector corrections, and the remaining gate work. This assessment
+supersedes earlier status interpretations below. Full qualification remains open.
+
 ## 2026-12-23: expanded synthetic qualification
 
 See [`qualification/signal-analysis/PHASE1_SYNTHETIC_20261223.md`](qualification/signal-analysis/PHASE1_SYNTHETIC_20261223.md)

@@ -50,6 +50,95 @@ class PhaseOneReferenceTest {
                 maximumWidthError, maximumCenterError);
     }
 
+    @Test void broadbandWidthAndCentroidCoverMultipleWidthsAndFrequencySigns() {
+        int size = 1024, cases = 0;
+        double maximumWidthError = 0, maximumCenterFraction = 0;
+        // Predetermined high-SNR controls: group-aligned widths, both signs,
+        // five independent random spectra. Error bounds are fixed before running.
+        for (int firstBin : new int[]{128, 704}) for (int width : new int[]{32, 64, 96})
+            for (int seed = 0; seed < 5; seed++) {
+                double[] i = new double[size], q = new double[size];
+                Random random = new Random(93200L + seed);
+                for (int bin = 0; bin < size; bin++) {
+                    double amplitude = bin >= firstBin && bin < firstBin + width ? 8 : 1;
+                    i[bin] = amplitude * random.nextGaussian(); q[bin] = amplitude * random.nextGaussian();
+                }
+                new ComplexFft(size).inverse(i, q);
+                float[] iq = new float[size * 2];
+                for (int n = 0; n < size; n++) { iq[2*n] = (float) i[n]; iq[2*n+1] = (float) q[n]; }
+                var psd = new PowerSpectrum(size, WindowFunction.RECTANGULAR)
+                        .analyse(new ComplexSampleBlock(iq, size, 0, 0, size));
+                var regions = new SpectralDetector(32, 3, 25, 1, 16).detect(psd).regions();
+                double expectedCenter = (firstBin >= size / 2 ? firstBin - size : firstBin) + (width - 1) / 2.0;
+                var coarse = regions.stream().filter(r -> r.method() == SpectralDetector.Method.GLOBAL_COARSE
+                        && Math.abs(r.centerOffsetHz() - expectedCenter) < width / 2.0).findFirst().orElseThrow();
+                double widthError = Math.abs(coarse.thresholdWidthHz() - width);
+                double centerFraction = Math.abs(coarse.centerOffsetHz() - expectedCenter) / width;
+                assertTrue(widthError <= Math.max(2, 0.1 * width), "width " + width + " seed " + seed);
+                assertTrue(centerFraction <= 0.2, "centroid width " + width + " seed " + seed);
+                maximumWidthError = Math.max(maximumWidthError, widthError);
+                maximumCenterFraction = Math.max(maximumCenterFraction, centerFraction);
+                cases++;
+            }
+        System.out.printf(java.util.Locale.ROOT, "Broadband matrix %d cases: max width error=%.4f bins; max centroid error=%.4f of width%n",
+                cases, maximumWidthError, maximumCenterFraction);
+    }
+
+    @Test void unalignedBroadbandWidthMeetsReferenceTolerance() {
+        int size = 1024, cases = 0;
+        double maximumError = 0;
+        for (int width : new int[]{32, 64, 96}) for (int base : new int[]{128, 704})
+            for (int shift = 0; shift < 16; shift++) for (int seed = 0; seed < 3; seed++) {
+            int first = base + shift;
+            double[] i = new double[size], q = new double[size];
+            Random random = new Random(3117 + seed);
+            for (int bin = 0; bin < size; bin++) {
+                double amplitude = bin >= first && bin < first + width ? 8 : 1;
+                i[bin] = amplitude * random.nextGaussian(); q[bin] = amplitude * random.nextGaussian();
+            }
+            new ComplexFft(size).inverse(i, q);
+            float[] iq = new float[size * 2];
+            for (int n = 0; n < size; n++) { iq[2*n] = (float) i[n]; iq[2*n+1] = (float) q[n]; }
+            var psd = new PowerSpectrum(size, WindowFunction.RECTANGULAR)
+                    .analyse(new ComplexSampleBlock(iq, size, 0, 0, size));
+            var coarse = new SpectralDetector(32, 3, 25, 1, 16).detect(psd).regions().stream()
+                    .filter(r -> r.method() == SpectralDetector.Method.GLOBAL_COARSE).findFirst().orElseThrow();
+            double error = Math.abs(width - coarse.thresholdWidthHz());
+            assertTrue(error <= Math.max(2, 0.1 * width), "unaligned broadband extent reference=" + width
+                    + " base=" + base + " shift=" + shift + " seed=" + seed + " width=" + coarse.thresholdWidthHz());
+            maximumError = Math.max(maximumError, error);
+            cases++;
+        }
+        System.out.printf(java.util.Locale.ROOT, "Unaligned broadband %d cases: max width error=%.4f bins%n", cases, maximumError);
+    }
+
+    @Test void measuresBroadbandRecallAndFalseRegionsAcrossPowerRatios() {
+        int size = 1024, first = 136, width = 64;
+        for (double amplitude : new double[]{1.5, 2, 3, 4, 8}) {
+            int detections = 0, falseRegions = 0;
+            for (int seed = 0; seed < 20; seed++) {
+                double[] i = new double[size], q = new double[size];
+                Random random = new Random(75300L + seed);
+                for (int bin = 0; bin < size; bin++) {
+                    double scale = bin >= first && bin < first + width ? amplitude : 1;
+                    i[bin] = scale * random.nextGaussian(); q[bin] = scale * random.nextGaussian();
+                }
+                new ComplexFft(size).inverse(i, q);
+                float[] iq = new float[size * 2];
+                for (int n = 0; n < size; n++) { iq[2*n] = (float) i[n]; iq[2*n+1] = (float) q[n]; }
+                var psd = new PowerSpectrum(size, WindowFunction.RECTANGULAR)
+                        .analyse(new ComplexSampleBlock(iq, size, 0, 0, size));
+                var coarse = new SpectralDetector(32, 3, 25, 1, 16).detect(psd).regions().stream()
+                        .filter(r -> r.method() == SpectralDetector.Method.GLOBAL_COARSE).toList();
+                if (coarse.stream().anyMatch(r -> Math.abs(r.centerOffsetHz() - (first + (width - 1) / 2.0)) < width / 2.0)) detections++;
+                falseRegions += (int) coarse.stream().filter(r -> Math.abs(r.centerOffsetHz() - (first + (width - 1) / 2.0)) >= width / 2.0).count();
+            }
+            System.out.printf(java.util.Locale.ROOT, "Broadband in-band power ratio=%.2f dB recall=%d/20 falseCoarse=%d%n",
+                    20 * Math.log10(amplitude), detections, falseRegions);
+            if (amplitude == 8) { assertEquals(20, detections); assertEquals(0, falseRegions); }
+        }
+    }
+
     @Test void timedToneBurstTracksOnlyDuringAndAfterObservedWindows() {
         int size = 1024;
         float[] iq = new float[6 * size * 2];

@@ -42,6 +42,9 @@ public final class InspectorReceiverTest {
         for (RecordingFormat format : RecordingFormat.values()) {
             networkRecording(format, false);
             networkRecording(format, true);
+            byte[] baseline = networkRecordingUnderLoad(format, false);
+            byte[] stressed = networkRecordingUnderLoad(format, true);
+            check(Arrays.equals(baseline, stressed), "Sustained IIOD receiver recording remains byte-identical with overloaded scanner for " + format);
         }
         System.out.println("JSatInspector receiver: " + checks + " checks passed");
     }
@@ -293,6 +296,64 @@ public final class InspectorReceiverTest {
         if (!condition) throw new AssertionError(description);
     }
 
+    private static byte[] networkRecordingUnderLoad(RecordingFormat format, boolean scanning) throws Exception {
+        int reads = 512, inputPerRead = 16384, expectedSamples = reads * inputPerRead / 2;
+        Path folder = Files.createTempDirectory("jsatinspector-iiod-load-");
+        try (IiodServer server = new IiodServer(reads, true)) {
+            InspectorSettings d = settings(2_000_000, 1);
+            InspectorSettings configuration = new InspectorSettings("127.0.0.1:" + server.port(), d.frequencyHz(), d.bandwidth(),
+                    d.sampleRate(), d.decimation(), d.gain(), d.rxBufferSamples(), d.minDb(), d.maxDb(), d.window(),
+                    d.fftRate(), d.fftSize(), d.averaging(), folder, false, d.windowWidth(), d.windowHeight());
+            var factory = DiscoveryProviders.discover().providers().stream()
+                    .filter(p -> p.descriptor().id().equals("jsatdecode.local-median")).findFirst().orElseThrow().factory();
+            var scannerSettings = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings(
+                    131072, 131072, 25, 1, 1, 1, 16);
+            CountDownLatch received = new CountDownLatch(1);
+            AtomicInteger samples = new AtomicInteger();
+            try (var scanner = scanning ? factory.open(2_000_000, scannerSettings) : null;
+                 var receiver = InspectorReceiver.withBorrowedAnalysis(configuration, block -> {
+                     if (samples.addAndGet(block.complexSamples()) == expectedSamples) received.countDown();
+                 })) {
+                receiver.start();
+                Path recording = receiver.startRecording(folder, format);
+                if (scanner != null) receiver.setDiscoveryTap(new InspectorReceiver.DiscoveryTap() {
+                    public void offer(ComplexSampleBlock block) { scanner.offer(block); }
+                    public void offer(eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock block) { scanner.offer(block); }
+                    public void offer(eu.dariolucia.jsatdecode.api.source.IqSampleView view,
+                                      eu.dariolucia.jsatdecode.api.source.LeasedSampleBlock block) { scanner.offerBorrowed(view, block); }
+                });
+                server.release.countDown();
+                check(received.await(30, TimeUnit.SECONDS), "Sustained IIOD input delivers all effective samples: expected="
+                        + expectedSamples + " received=" + samples.get() + " reads=" + server.readsSent
+                        + " sourceFailure=" + receiver.failure() + " serverFailure=" + server.failure);
+                receiver.setDiscoveryTap(null);
+                receiver.stopRecording();
+                check(receiver.recordingFailure() == null && receiver.failure() == null, "Overloaded analysis does not stop acquisition or recording");
+                if (scanner != null) {
+                    check(scanner.droppedBlocks() > 0, "Slow FFT workload must exercise bounded analysis drops");
+                    check(scanner.failure() == null, "Overloaded scanner remains healthy");
+                }
+                System.out.printf(java.util.Locale.ROOT, "IIOD paced load %s scanner=%s: %d samples, %d analysis drops, max producer lag %.3f ms%n",
+                        format, scanning, samples.get(), scanner == null ? 0 : scanner.droppedBlocks(), server.maximumLagNanos / 1e6);
+                if (scanner != null) scanner.close();
+                receiver.close();
+                var sourceField = InspectorReceiver.class.getDeclaredField("source");
+                sourceField.setAccessible(true);
+                var source = (eu.dariolucia.jsatdecode.api.source.LeasedSampleSource) sourceField.get(receiver);
+                var stats = source.leasedStatistics().orElseThrow().pool();
+                check(stats.outstandingLeases() == 0 && stats.exhaustions() == 0 && stats.invalidReleases() == 0,
+                        "Synthetic source pool drains without exhaustion or invalid release");
+                byte[] result = Files.readAllBytes(recording);
+                check(result.length == expectedSamples * format.bytesPerComplexSample(), "Sustained recording sample count");
+                return result;
+            }
+        } finally {
+            try (var paths = Files.walk(folder)) {
+                for (Path path : paths.sorted(Comparator.reverseOrder()).toList()) Files.delete(path);
+            }
+        }
+    }
+
     /* Local IIOD peer exercises the unchanged network adapter rather than a fake
        receiver. First READBUF waits until storage is attached, the next waits
        until intentional socket cancellation. No timing-sensitive sample loss. */
@@ -302,8 +363,13 @@ public final class InspectorReceiverTest {
         private final Thread worker = new Thread(this::run, "inspector-test-iiod");
         private volatile Socket peer;
         private volatile Throwable failure;
+        private volatile int readsSent;
+        private final int totalReads;
+        private final boolean paced;
+        private volatile long maximumLagNanos;
 
-        IiodServer() throws IOException { worker.start(); }
+        IiodServer() throws IOException { this(1, false); }
+        IiodServer(int totalReads, boolean paced) throws IOException { this.totalReads = totalReads; this.paced = paced; worker.start(); }
         int port() { return listener.getLocalPort(); }
 
         private void run() {
@@ -314,7 +380,8 @@ public final class InspectorReceiverTest {
                 OutputStream output = socket.getOutputStream();
                 Map<String, byte[]> values = new HashMap<>();
                 String mask = "00000003";
-                boolean sent = false;
+                int sent = 0;
+                long nextRead = 0;
                 for (String command; (command = line(input)) != null;) {
                     if (command.startsWith("TIMEOUT ") || command.startsWith("SET ")) send(output, "0\n");
                     else if (command.equals("PRINT")) {
@@ -336,15 +403,22 @@ public final class InspectorReceiverTest {
                         mask = command.split(" ")[3];
                         send(output, "0\n");
                     } else if (command.startsWith("READBUF ")) {
-                        if (sent) { input.read(); return; }
+                        if (sent >= totalReads) { input.read(); return; }
                         if (!release.await(5, TimeUnit.SECONDS)) throw new IOException("Recorder did not start");
                         int length = Integer.parseInt(command.substring(command.lastIndexOf(' ') + 1));
+                        if (paced) {
+                            if (nextRead == 0) nextRead = System.nanoTime();
+                            long remaining;
+                            while ((remaining = nextRead - System.nanoTime()) > 0) java.util.concurrent.locks.LockSupport.parkNanos(remaining);
+                            maximumLagNanos = Math.max(maximumLagNanos, System.nanoTime() - nextRead);
+                            nextRead += Math.round((length / 4.0) * 1_000_000_000 / 4_000_000);
+                        }
                         ByteBuffer samples = ByteBuffer.allocate(length).order(ByteOrder.LITTLE_ENDIAN);
                         while (samples.hasRemaining()) samples.putShort((short) 256).putShort((short) -128);
                         send(output, length + "\n" + mask + "\n");
                         output.write(samples.array());
                         output.flush();
-                        sent = true;
+                        readsSent = ++sent;
                     } else throw new IOException("Unexpected IIOD request: " + command);
                 }
             } catch (SocketException ignored) { /* Intentional management cancellation. */ }

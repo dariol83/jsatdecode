@@ -132,17 +132,19 @@ public final class SpectralDetector {
             }
             start = end;
         }
-        // A broad signal can occupy its local reference. Compare each 16-bin
-        // group's median to the global median. A mean, even with its strongest
+        // A broad signal can occupy its local reference. Compare overlapping
+        // 16-bin groups, eight bins apart, to the global median. Overlap avoids
+        // losing short bands centred on a group boundary. A mean, even with its strongest
         // bin removed, can mistake a windowed tone's several leakage bins for
         // broadband energy when that tone straddles two groups.
         if (Double.isFinite(globalMedian) && globalMedian > 0) {
-            int groups = size / 16;
+            int groups = (size - 16) / 8 + 1;
             boolean[] elevated = new boolean[groups];
             double[] groupValues = new double[16];
+            double[] edgeValues = new double[5];
             for (int group = 0; group < groups; group++) {
-                for (int bin = group * 16; bin < group * 16 + 16; bin++) {
-                    groupValues[bin - group * 16] = spectrum.density(bin);
+                for (int bin = group * 8; bin < group * 8 + 16; bin++) {
+                    groupValues[bin - group * 8] = spectrum.density(bin);
                 }
                 double groupMedian = median(groupValues, 16);
                 elevated[group] = Double.isFinite(groupMedian) && groupMedian > globalMedian * 4;
@@ -152,18 +154,39 @@ public final class SpectralDetector {
                 int first = group;
                 while (group < groups && elevated[group]) group++;
                 if (group - first < 2) continue;
-                int start = first * 16, end = group * 16, peakBin = start;
+                int start = first * 8, end = (group - 1) * 8 + 16, peakBin = start;
+                int coarseStart = start, coarseEnd = end;
+                // Refine the coarse group extent with a short local median.
+                // Group boundaries alone can omit half-filled edge groups.
+                while (start < end && !coarseEdgeElevated(spectrum, start, globalMedian, edgeValues)) start++;
+                while (end > start && !coarseEdgeElevated(spectrum, end - 1, globalMedian, edgeValues)) end--;
+                if (start == end) continue;
+                // Only an adjacent partial group can be restored. A fixed cap
+                // also bounds work when many broad candidates are present.
+                int lowerLimit = Math.max(0, first * 8 - 16), upperLimit = Math.min(size, (group - 1) * 8 + 32);
+                while (start > lowerLimit && coarseEdgeElevated(spectrum, start - 1, globalMedian, edgeValues)) start--;
+                while (end < upperLimit && coarseEdgeElevated(spectrum, end, globalMedian, edgeValues)) end++;
+                peakBin = start;
                 if (end - start < minBins) continue;
-                double weight = 0, weightedOffset = 0, peak = -1;
+                double weight = 0, centroidWeight = 0, weightedOffset = 0, peak = -1;
                 for (int bin = start; bin < end; bin++) {
                     double value = spectrum.density(bin), contribution = Math.max(0, value - globalMedian);
                     weight += contribution;
-                    weightedOffset += contribution * spectrum.frequencyOffset(bin);
                     if (value > peak) { peak = value; peakBin = bin; }
                 }
-                if (weight > 0 && Double.isFinite(weightedOffset)) {
+                // Include the detected core when estimating the centroid: a
+                // noisy edge refinement can trim valid energy from that core.
+                // Keep reported power and peak confined to the refined extent.
+                for (int bin = Math.min(start, coarseStart); bin < Math.max(end, coarseEnd); bin++) {
+                    double contribution = Math.max(0, spectrum.density(bin) - globalMedian);
+                    centroidWeight += contribution;
+                    weightedOffset += contribution * spectrum.frequencyOffset(bin);
+                }
+                if (weight > 0 && centroidWeight > 0 && Double.isFinite(weightedOffset)) {
+                    double center = Math.max(spectrum.frequencyOffset(start),
+                            Math.min(spectrum.frequencyOffset(end - 1), weightedOffset / centroidWeight));
                     total++;
-                    keepStrongest(regions, new Region(weightedOffset / weight, spectrum.frequencyOffset(peakBin),
+                    keepStrongest(regions, new Region(center, spectrum.frequencyOffset(peakBin),
                             (end - start) * spacing, weight * spacing, start, end - 1,
                             start == 0 || end == size, Method.GLOBAL_COARSE), maxCandidates);
                 }
@@ -179,6 +202,14 @@ public final class SpectralDetector {
         for (int i = 1; i < regions.size(); i++)
             if (regions.get(i).excessPower() < regions.get(weakest).excessPower()) weakest = i;
         if (region.excessPower() > regions.get(weakest).excessPower()) regions.set(weakest, region);
+    }
+
+    private static boolean coarseEdgeElevated(PowerSpectrum.Result spectrum, int center, double globalMedian, double[] values) {
+        int count = 0;
+        for (int bin = Math.max(0, center - 2); bin <= Math.min(spectrum.size() - 1, center + 2); bin++)
+            values[count++] = spectrum.density(bin);
+        double value = median(values, count);
+        return Double.isFinite(value) && value > 6 * globalMedian;
     }
 
     private static Double ratioDb(double numerator, double denominator) {

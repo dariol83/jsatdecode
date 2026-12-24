@@ -49,10 +49,16 @@ of neighbouring bins. It groups consecutive bins above the configured ratio;
 its width is the threshold extent, not a 99% occupied-bandwidth measurement.
 The centroid is weighted by power above the local median. It reports invalid
 noise-reference bins and caps output regions, retaining the strongest excess
-power first. A separate coarse path compares each 16-bin group's median with the
-global median; two consecutive elevated
-groups are required. The coarse path is vulnerable to occupied and coloured
-spectra, and its extent is quantized in 16-bin groups. A local median can be contaminated by broad signals or adjacent
+power first. A separate coarse path compares the median of each 16-bin group,
+with an eight-bin hop, against the global median; two consecutive elevated
+groups are required. It refines each
+group extent with a five-bin local median and a six-times-global edge threshold.
+Outward refinement is limited to one adjacent 16-bin group per edge.
+The coarse centroid uses the union of the detected group core and refined
+extent, to avoid bias from noise-trimmed edges, and is clamped to the reported
+extent; its peak and excess power use only the refined extent.
+The coarse path is vulnerable to occupied and coloured spectra, and its width
+remains an approximate threshold extent. A local median can be contaminated by broad signals or adjacent
 interference; zero reference power produces an invalid reference rather than
 an infinite SNR. User-supplied relative-frequency masks label overlapping
 candidates as suspect without hiding them or modifying IQ. Masked bins are

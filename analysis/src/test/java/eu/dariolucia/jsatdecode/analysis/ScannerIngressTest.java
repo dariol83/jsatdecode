@@ -157,4 +157,39 @@ class ScannerIngressTest {
             assertNull(ingress.failure());
         }
     }
+
+    @Test void analysisOnlyDropStartsANewEpochWithoutReusingOldTrack() {
+        try (var ingress = new ScannerIngress(scanner(), 2, 8192)) {
+            assertTrue(ingress.offer(noisyToneAt(0, 1024)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while ((ingress.latest() == null || ingress.retainedBytes() != 0) && ingress.failure() == null) Thread.sleep(5);
+            });
+            assertNull(ingress.failure());
+            var before = ingress.latest();
+            long oldId = before.observations().getFirst().tracks().tracks().getFirst().id();
+            assertFalse(ingress.offer(noisyToneAt(1024, 1025)), "one block exceeds the analysis-owned byte budget");
+            assertEquals(1, ingress.droppedBlocks());
+            assertTrue(ingress.offer(noisyToneAt(2049, 1024)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                while ((ingress.latest() == before || ingress.retainedBytes() != 0) && ingress.failure() == null) Thread.sleep(5);
+            });
+            assertNull(ingress.failure());
+            var after = ingress.latest();
+            assertTrue(after.gap());
+            assertTrue(after.generation() > before.generation());
+            assertEquals(2049, after.observations().getFirst().firstSample());
+            assertNotEquals(oldId, after.observations().getFirst().tracks().tracks().getFirst().id());
+        }
+    }
+
+    private static ComplexSampleBlock noisyToneAt(int first, int count) {
+        float[] iq = new float[count * 2];
+        var noise = new Random(37000L + first);
+        for (int n = 0; n < count; n++) {
+            double phase = 2 * Math.PI * 120 * (first + n) / 1024;
+            iq[2*n] = (float) (Math.cos(phase) + 0.02 * noise.nextGaussian());
+            iq[2*n+1] = (float) (Math.sin(phase) + 0.02 * noise.nextGaussian());
+        }
+        return new ComplexSampleBlock(iq, count, first, Math.round(first * 1e9 / 1024), 1024);
+    }
 }

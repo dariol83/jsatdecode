@@ -152,6 +152,45 @@ class ChannelExtractorTest {
         }
     }
 
+    @Test void independentTonesNearBothInputEdgesRemainCorrectAcrossRatesAndFactors() {
+        int cases = 0;
+        double maxAlias = 0, maxPassError = 0;
+        for (double rate : new double[]{48000, 500000, 2_000_000}) for (int factor : new int[]{4, 8, 16, 32}) {
+            double outputRate = rate / factor, cutoff = outputRate * 0.30;
+            int taps = 64 * factor + 1;
+            for (int sign : new int[]{-1, 1}) {
+                double offset = sign * (rate / 2 - outputRate * 0.65);
+                double wanted = offset + sign * outputRate * 0.10;
+                double aliased = offset - sign * outputRate * 0.90;
+                var pass = new ChannelExtractor(rate, offset, factor, cutoff, taps).process(toneAtRate(rate, 8192, wanted));
+                var stop = new ChannelExtractor(rate, offset, factor, cutoff, taps).process(toneAtRate(rate, 8192, aliased));
+                double passPower = 0, stopPower = 0;
+                for (int n = pass.transientSamples(); n < pass.size(); n++) {
+                    passPower += pass.i(n) * pass.i(n) + pass.q(n) * pass.q(n);
+                    stopPower += stop.i(n) * stop.i(n) + stop.q(n) * stop.q(n);
+                }
+                passPower /= pass.size() - pass.transientSamples();
+                stopPower /= stop.size() - stop.transientSamples();
+                maxPassError = Math.max(maxPassError, Math.abs(1 - passPower));
+                maxAlias = Math.max(maxAlias, stopPower);
+                assertEquals(1, passPower, 0.06, "rate=" + rate + " factor=" + factor + " sign=" + sign);
+                assertTrue(stopPower < 1e-6, "rate=" + rate + " factor=" + factor + " sign=" + sign + " alias=" + stopPower);
+                cases++;
+            }
+        }
+        System.out.printf(java.util.Locale.ROOT, "Channel edge matrix %d cases: max pass power error=%.9g, max aliased power=%.9g%n",
+                cases, maxPassError, maxAlias);
+    }
+
+    private static ComplexSampleBlock toneAtRate(double rate, int count, double frequency) {
+        float[] iq = new float[count * 2];
+        for (int n = 0; n < count; n++) {
+            double phase = 2 * Math.PI * frequency * n / rate;
+            iq[2*n] = (float) Math.cos(phase); iq[2*n+1] = (float) Math.sin(phase);
+        }
+        return new ComplexSampleBlock(iq, count, 0, 0, rate);
+    }
+
     @Test void referenceTwoMspsChannelMeetsDensePassAndStopSweep() {
         double rate = 2_000_000, pass = 12_500, stop = 28_125;
         var filter = new ChannelExtractor(rate, 200_000, 32, (pass + stop) / 2, 1025);
