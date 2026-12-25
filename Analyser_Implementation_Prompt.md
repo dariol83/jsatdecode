@@ -262,11 +262,11 @@ Integrate an optional, collapsible or separate `Signal Discovery & Analysis` pan
 
 | UI element | Required behaviour |
 |---|---|
-| Scanner on/off | Starts/stops discovery independently of acquisition and recording; visible state and errors |
+| Scanner on/off | Starts/stops discovery independently of acquisition and recording; visible state and errors. Opening a manual channel suspends the scanner (toggle disabled while a manual channel is active); closing the last manual channel resumes it if it was running |
 | Spectrum candidate overlay | Centre and bounds, candidate IDs/status; toggle overlay; preserve current frequency axes, waterfall rendering and spectrum scaling |
 | Candidate table | Frequency (absolute or relative), occupied bandwidth/definition, SNR or relative evidence with units, type/occupancy, age/last seen, status, quality flags; stable sorting and multi-selection |
 | Manual candidate | Select/edit frequency and bandwidth within the acquired useful passband; usable if scanner is disabled or fails; do not silently retune SDR |
-| Start/stop/reset analysis | Independent sessions per selected channel, resource-limit feedback, cancel deep jobs without stopping other sessions or recording |
+| Start/stop/reset analysis | Independent sessions per selected channel, resource-limit feedback, cancel deep jobs without stopping other sessions or recording. Manual channels are never dropped on signal loss; candidate-bound channels follow the configured candidate-loss hold |
 | Per-signal detail | Live time/frequency/rate/quality history; RF features; ranked alternatives, evidence and existing stages' artifacts, precise state and observation age |
 | Hypothesis controls | Pin/enable/disable/try alternatives, declare manual priors, cap duration and complexity; history of accepted/rejected/insufficient trials |
 | Visualisations (introduced when meaningful) | Channel spectrum/time trace, instantaneous phase/frequency, constellation, symbol-rate/periodicity plots, marker/frame offsets, coding/CRC statistics; clearly identify the input stage and units |
@@ -305,10 +305,17 @@ The following decisions supersede conflicting Phase 1 wording in §§3–5:
    independent and do not follow unrelated candidates.
 6. Candidate activity uses the existing sampled-window pattern and fraction.
    It is not a continuous-time duty cycle and does not claim burst boundaries.
+7. Activating a **manual** channel suspends the wideband scanner (the scanner
+   does not need to run while a manual channel is active); closing the last
+   manual channel resumes scanning if it was active before the suspension.
+   Candidate-bound channels do not suspend the scanner. A manually activated
+   channel is never auto-dropped: the candidate-loss hold/timeout applies
+   only to candidate-bound channels, and a manual channel persists even when
+   its signal disappears, until the user explicitly stops it.
 
 ### 5.1 Objectives and scope
 
-Deliver a fully usable first increment: opt-in scanner and tracked candidate display, manual and multiple channel selection, channel IQ extraction/monitoring and ID-bound scanner factory service infrastructure. This phase shall not claim modulation, symbol-rate, frame, FEC or protocol identification. Replay uses existing file-source providers in Inspector; no headless analysis mode is required. Include integration into the Inspector deployment with analysis off by default.
+Deliver a fully usable first increment: opt-in scanner and tracked candidate display, manual and multiple channel selection, channel IQ extraction/monitoring and ID-bound scanner factory service infrastructure. Activating a manual channel suspends the wideband scanner (resumed when the last manual channel is deactivated); a manual channel is retained even if no signal is present. This phase shall not claim modulation, symbol-rate, frame, FEC or protocol identification. Replay uses existing file-source providers in Inspector; no headless analysis mode is required. Include integration into the Inspector deployment with analysis off by default.
 
 ### 5.2 Scanner implementation
 
@@ -316,7 +323,7 @@ Deliver a fully usable first increment: opt-in scanner and tracked candidate dis
 - Estimate the local noise floor robustly (guarded neighbouring bins, median/quantile and robust smoothing or a CFAR-like method), avoiding inclusion of signal regions and known unusable bins. Account for broad signals/occupied neighbourhoods: flag unreliable noise reference rather than invent SNR. Apply threshold/hysteresis and persistence suitable for narrow and broader candidates; combine a fast temporal detector with a longer average where feasible. Support configurable minimum bandwidth, dwell/occupancy, threshold above local noise, maximum missed updates and candidate count. Avoid chopping short detectable bursts by unconditional long averaging. Track matched detection quality and observation duration.
 - Group contiguous above-threshold regions, close small gaps only by documented criteria and detect/flag separated peaks or plausible related sideband groups. Keep narrow peaks and possible parent group separately linked instead of assuming they are one modulated signal. Allow nearby distinguishable candidates, and report overlap/unresolvable candidates. Estimate occupied bandwidth with explicit method (e.g. 99% of noise-subtracted signal power over a defined region, or threshold-based extent), plus frequency centroid, peak frequency and uncertainty/quality. Never treat a PSD peak as universally the carrier. Provide relative integrated SNR over a defined bandwidth when justified, distinct from peak-to-local-noise ratio. Report activity from sampled analysis windows, without claiming continuous-time duty cycle.
 - Provide configurable masks/quality flags for centre DC artefact, Nyquist/filter roll-off regions, known interference lines/combs and overload/clipping conditions. Do not assume every centre signal or regular spacing is interference. A candidate at a mask remains inspectable manually (if valid acquired data) and can be marked suspect. DC removal/notches (when added) must be explicit, reversible analysis transformations; no alteration to original recording. Avoid fixed 31 kHz/5 Hz/mission-specific assumptions; provide general periodic interference analysis later. Distinguish no signal detected from data invalid.
-- Implement tracking across observations (stable IDs, nearest compatible frequency/bandwidth/motion, missed updates, merge/split semantics), accounting for drift. Report `NEW`, `TRACKED`, `STALE`, `LOST` or equivalent separately from signal class. Bound candidate count and expiry with priority policy. Maintain a selected channel session even if candidate temporarily disappears, per configurable hold/timeout and without following an unrelated signal. A lost candidate does not become negative modulation evidence. Manual edit/selection is explicit and has well-defined reset/identity semantics.
+- Implement tracking across observations (stable IDs, nearest compatible frequency/bandwidth/motion, missed updates, merge/split semantics), accounting for drift. Report `NEW`, `TRACKED`, `STALE`, `LOST` or equivalent separately from signal class. Bound candidate count and expiry with priority policy. Maintain a selected channel session even if candidate temporarily disappears, per configurable hold/timeout and without following an unrelated signal. A lost candidate does not become negative modulation evidence. Manual edit/selection is explicit and has well-defined reset/identity semantics. The hold/timeout applies only to candidate-bound channels: a manually activated channel is never auto-dropped, even if its signal disappears, and opening it suspends the wideband scanner until the last manual channel is closed (see §5.0 decision 7).
 
 ### 5.3 Channel extraction
 

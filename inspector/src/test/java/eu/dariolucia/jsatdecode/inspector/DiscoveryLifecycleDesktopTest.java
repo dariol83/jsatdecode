@@ -172,6 +172,85 @@ class DiscoveryLifecycleDesktopTest {
         }
     }
 
+    @Test void manualChannelSuspendsScannerAndClosingItResumesScanning(@TempDir Path directory) throws Exception {
+        assumeFalse(GraphicsEnvironment.isHeadless(), "Requires a graphical desktop");
+        try (var server = new InspectorReceiverTest.IiodServer(8192, true)) {
+            var defaults = InspectorSettings.defaults();
+            var initial = new InspectorSettings("127.0.0.1:" + server.port(), 137100000, 2000000,
+                    500000, 1, 42, 16384, -140, 0, defaults.window(), 15, 4096, 2,
+                    directory, false, 1280, 850);
+            var receiver = InspectorReceiver.withBorrowedAnalysis(initial, view -> { });
+            receiver.start();
+            server.release.countDown();
+            var holder = new AtomicReference<Object>();
+            SwingUtilities.invokeAndWait(() -> {
+                try {
+                    Class<?> type = Class.forName(JSatInspector.class.getName() + "$Session");
+                    var constructor = type.getDeclaredConstructor(InspectorPreferences.class, InspectorSettings.class);
+                    constructor.setAccessible(true);
+                    holder.set(constructor.newInstance(new InspectorPreferences(directory.resolve("settings.properties")), initial));
+                } catch (ReflectiveOperationException e) { throw new AssertionError(e); }
+            });
+            Object controller = holder.get();
+            var actions = (InspectorWindow.Actions) controller;
+            var management = (ScheduledExecutorService) field(controller, "management").get(controller);
+            field(controller, "receiver").set(controller, receiver);
+            var window = (InspectorWindow) field(controller, "window").get(controller);
+            var scannerButton = (JToggleButton) field(window, "discovery").get(window);
+            try {
+                SwingUtilities.invokeAndWait(() -> window.setConnection(true, false));
+                SwingUtilities.invokeAndWait(actions::startDiscovery);
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                assertTrue(field(controller, "scannerRunning").getBoolean(controller));
+                assertButton(true, true, scannerButton);
+
+                // Manual channel activation suspends the scanner.
+                SwingUtilities.invokeAndWait(() -> actions.openChannels(java.util.List.of(1000d), 6000));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                var scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
+                assertNotNull(scanner);
+                assertEquals(1, scanner.channels().size());
+                long manualId = scanner.channels().getFirst().id();
+                assertEquals(0, scanner.channels().getFirst().candidateId(), "manual channel has no candidate binding");
+                assertFalse(field(controller, "scannerRunning").getBoolean(controller), "scanner must be suspended by manual channel");
+                assertButton(false, false, scannerButton);
+
+                // Closing the manual channel resumes the scanner.
+                SwingUtilities.invokeAndWait(() -> actions.closeChannel(manualId));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                assertTrue(field(controller, "scannerRunning").getBoolean(controller), "scanner must resume after last manual channel closed");
+                assertButton(true, true, scannerButton);
+
+                // A candidate-bound channel does not suspend the scanner.
+                SwingUtilities.invokeAndWait(() -> actions.openCandidateChannels(java.util.List.of(7L), java.util.List.of(2000d), 6000, 4));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
+                assertEquals(1, scanner.channels().size());
+                assertEquals(7, scanner.channels().getFirst().candidateId());
+                long candidateChannelId = scanner.channels().getFirst().id();
+                assertTrue(field(controller, "scannerRunning").getBoolean(controller), "candidate channel must not suspend the scanner");
+                assertButton(true, true, scannerButton);
+
+                SwingUtilities.invokeAndWait(() -> actions.closeChannel(candidateChannelId));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                assertTrue(field(controller, "scannerRunning").getBoolean(controller));
+                assertButton(true, true, scannerButton);
+            } finally {
+                SwingUtilities.invokeAndWait(() -> actions.close(receiver.settings()));
+                assertTrue(management.awaitTermination(15, TimeUnit.SECONDS));
+                SwingUtilities.invokeAndWait(() -> { });
+                receiver.close();
+            }
+        }
+    }
+
+    private static void assertButton(boolean selected, boolean enabled, JToggleButton button) throws Exception {
+        AtomicReference<Boolean> ok = new AtomicReference<>();
+        SwingUtilities.invokeAndWait(() -> ok.set(button.isSelected() == selected && button.isEnabled() == enabled
+                && button.getText().equals(selected ? "Stop scanner" : "Start scanner")));
+        assertTrue(ok.get(), "scanner toggle expected selected=" + selected + " enabled=" + enabled);
+    }
+
     private static Field field(Object object, String name) throws ReflectiveOperationException {
         Field field = object.getClass().getDeclaredField(name);
         field.setAccessible(true);

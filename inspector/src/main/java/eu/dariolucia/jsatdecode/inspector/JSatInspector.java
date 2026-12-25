@@ -74,6 +74,7 @@ public final class JSatInspector {
         private volatile InspectorReceiver receiver;
         private volatile SignalScannerFactory.Session discovery;
         private volatile boolean scannerRunning;
+        private volatile boolean scannerSuspendedByManual;
         private String discoveryName = "Scanner";
         private volatile DropSampleTest activeTest;
         private Throwable reportedRecordingFailure;
@@ -156,6 +157,7 @@ public final class JSatInspector {
                     SignalScannerFactory.Session active = ensureAnalysisSession();
                     active.setScanning(true);
                     scannerRunning = true;
+                    scannerSuspendedByManual = false;
                     String message = discoveryName + " | relative frequencies";
                     onEdt(() -> { if (discovery == active && scannerRunning) window.setDiscovery(true, false, message); });
                 } catch (Exception e) {
@@ -175,6 +177,7 @@ public final class JSatInspector {
                     SignalScannerFactory.Session current = discovery;
                     if (current != null) current.setScanning(false);
                     scannerRunning = false;
+                    scannerSuspendedByManual = false;
                     if (current != null && current.channels().isEmpty()) stopDiscoveryInternal();
                     onEdt(() -> window.setDiscovery(false, false, "Scanner off"));
                 } catch (RuntimeException e) {
@@ -251,7 +254,24 @@ public final class JSatInspector {
                     int count = opened;
                     boolean knownPassband = verified;
                     var channels = active.channels();
-                    onEdt(() -> { window.displayChannels(channels); window.setChannelBusy(false, "Opened " + count + " channel(s); usable passband " + (knownPassband ? "reported" : "unknown")); });
+                    // A manual channel suspends the wideband scanner (§5.0 decision 7).
+                    boolean suspended = false;
+                    if (candidateIds.isEmpty() && scannerRunning) {
+                        try {
+                            active.setScanning(false);
+                            scannerRunning = false;
+                            scannerSuspendedByManual = true;
+                            suspended = true;
+                        } catch (RuntimeException e) {
+                            LOG.log(System.Logger.Level.WARNING, "Cannot suspend scanner for manual channel", e);
+                        }
+                    }
+                    boolean finalSuspended = suspended;
+                    onEdt(() -> {
+                        if (finalSuspended) window.setDiscovery(false, false, "Scanner paused while a manual channel is active");
+                        window.displayChannels(channels);
+                        window.setChannelBusy(false, "Opened " + count + " channel(s); usable passband " + (knownPassband ? "reported" : "unknown"));
+                    });
                 } catch (Exception e) {
                     List<SignalScannerFactory.ChannelStatus> channels = List.of();
                     boolean statusFailed = false;
@@ -286,8 +306,25 @@ public final class JSatInspector {
                     SignalScannerFactory.Session active = discovery;
                     if (active == null || !active.closeChannel(id)) throw new IllegalStateException("Channel no longer exists");
                     var remaining = active.channels();
+                    // Closing the last manual channel resumes a scanner suspended by it (§5.0 decision 7).
+                    boolean resumed = false;
+                    if (scannerSuspendedByManual && remaining.stream().noneMatch(c -> c.candidateId() == 0)) {
+                        scannerSuspendedByManual = false;
+                        try {
+                            active.setScanning(true);
+                            scannerRunning = true;
+                            resumed = true;
+                        } catch (RuntimeException e) {
+                            LOG.log(System.Logger.Level.WARNING, "Cannot resume scanner after manual channel closed", e);
+                        }
+                    }
                     if (!scannerRunning && remaining.isEmpty()) stopDiscoveryInternal();
-                    onEdt(() -> { window.displayChannels(remaining); window.setChannelBusy(false, "Channel stopped"); });
+                    boolean finalResumed = resumed;
+                    onEdt(() -> {
+                        if (finalResumed) window.setDiscovery(true, false, discoveryName + " | relative frequencies");
+                        window.displayChannels(remaining);
+                        window.setChannelBusy(false, "Channel stopped");
+                    });
                 } catch (Exception e) {
                     LOG.log(System.Logger.Level.WARNING, "Cannot stop channel", e);
                     onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
@@ -610,6 +647,7 @@ public final class JSatInspector {
             SignalScannerFactory.Session old = discovery;
             discovery = null;
             scannerRunning = false;
+            scannerSuspendedByManual = false;
             InspectorReceiver current = receiver;
             if (current != null) current.setDiscoveryTap(null);
             if (old != null) {

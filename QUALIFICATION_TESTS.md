@@ -1,5 +1,22 @@
 # Qualification test record
 
+## 2026-12-25: manual-channel scanner suspend/resume (spec §5.0 decision 7)
+
+Spec change implemented: activating a manual channel suspends the wideband
+scanner; closing the last manual channel resumes it if it was running;
+candidate-bound channels do not suspend it; manual channels are never
+auto-dropped on signal loss (engine already exempts `candidateId == 0` from
+the hold, covered by `ChannelBankTest`). Implemented in `JSatInspector`
+(suspend on manual open, resume on last manual close, explicit start/stop
+clears the suspension) and reflected in the UI (scanner toggle disabled
+while a manual channel is active, status message on pause/resume).
+`DiscoveryLifecycleDesktopTest.manualChannelSuspendsScannerAndClosingItResumesScanning`
+verifies the full sequence on a virtual desktop against the real receiver
+and production scanner: start → manual open (suspended, toggle off+disabled)
+→ close (resumed) → candidate open (still scanning) → close. Full reactor
+`mvn verify`: BUILD SUCCESS, exit 0 (Inspector 44 JUnit tests incl. the new
+desktop test, analysis 111 tests).
+
 ## 2026-12-25: sustained default-load replay through the real receiver path
 
 `SustainedDefaultLoadTest` (new exec test in the Inspector module) runs 1,024

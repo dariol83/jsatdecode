@@ -88,6 +88,7 @@ final class InspectorWindow extends JFrame {
     private final ChannelTableModel channelModel = new ChannelTableModel();
     private final JTable channelTable = new JTable(channelModel);
     private final JLabel channelStatus = new JLabel("No channels");
+    private boolean manualChannelActive;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
@@ -513,6 +514,7 @@ final class InspectorWindow extends JFrame {
         requireEdt();
         int selected = channelTable.getSelectedRow();
         long selectedId = selected < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(selected));
+        manualChannelActive = channels.stream().anyMatch(c -> c.candidateId() == 0);
         channelModel.setChannels(channels);
         int row = channelModel.rowForId(selectedId);
         if (row >= 0) {
@@ -586,7 +588,8 @@ final class InspectorWindow extends JFrame {
 
     private JPanel discoveryGroup() {
         JPanel panel = group("Signal discovery");
-        discovery.setToolTipText("Start or stop the optional scanner; recording is independent.");
+        discovery.setToolTipText("Start or stop the optional scanner; recording is independent. "
+                + "Opening a manual channel pauses the scanner until the last manual channel is stopped.");
         discoveryTable.setAutoCreateRowSorter(true);
         discoveryTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         discoveryTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -824,7 +827,8 @@ final class InspectorWindow extends JFrame {
                 .anyMatch(SourcePropertyDescriptor::runtimeUpdatable);
         applySource.setEnabled(live && connected && !connectionBusy && !sourceUpdating && !closing && !testing);
         recording.setEnabled(connected && !connectionBusy && !recordingBusy && !closing && !testing);
-        discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing);
+        // The scanner stays suspended while a manual channel is active (§5.0 decision 7).
+        discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing && !manualChannelActive);
         discoverySettings.setEnabled(!scanning && !scannerBusy && !channelBusy && channelModel.getRowCount() == 0
                 && !connectionBusy && !sourceUpdating && !closing && !testing);
         openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing);

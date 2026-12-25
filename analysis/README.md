@@ -185,7 +185,10 @@ deadline for a scan already in progress.
 Blocks larger than 131072 complex samples are rejected as analysis-only drops;
 configure the source to use smaller delivery blocks if this occurs.
 Inspector stops the analysis session on disconnect or source updates, and
-selected channels can continue while scanning is off. A selected channel may
+selected channels can continue while scanning is off. Opening a manual channel
+suspends the wideband scanner until the last manual channel is closed; manual
+channels are never auto-dropped on signal loss, while candidate-bound
+channels follow their configured hold window. A selected channel may
 publish a 1024-point Hann preview up to four times per input second after enough
 non-transient output is available. Preview bins contain relative linear power;
 the UI shows `10 log10(power)` and a frequency axis relative to the channel.
