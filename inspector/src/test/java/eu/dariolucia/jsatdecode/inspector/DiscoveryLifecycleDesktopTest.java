@@ -8,6 +8,7 @@ import org.junit.jupiter.api.io.TempDir;
 
 import javax.swing.*;
 import java.awt.GraphicsEnvironment;
+import java.awt.Window;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -204,8 +205,8 @@ class DiscoveryLifecycleDesktopTest {
                 assertTrue(field(controller, "scannerRunning").getBoolean(controller));
                 assertButton(true, true, scannerButton);
 
-                // Opening a manual-offset channel suspends the scanner.
-                SwingUtilities.invokeAndWait(() -> actions.openChannels(java.util.List.of(1000d), 6000));
+                // Opening a channel through the real UI dialog suspends the scanner.
+                openChannelViaDialog(window, "1000", "6000");
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
                 var scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
                 assertNotNull(scanner);
@@ -214,6 +215,22 @@ class DiscoveryLifecycleDesktopTest {
                 assertEquals(0, scanner.channels().getFirst().candidateId(), "manual channel has no candidate binding");
                 assertFalse(field(controller, "scannerRunning").getBoolean(controller), "scanner must be suspended by an open channel");
                 assertButton(false, false, scannerButton);
+
+                // The open channel must still receive baseband while the scanner is suspended.
+                final var session = scanner;
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.load().acceptedBlocks() == 0 && session.failure() == null) Thread.sleep(5);
+                });
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.channels().getFirst().retainedSamples() == 0 && session.failure() == null) Thread.sleep(5);
+                });
+                assertNull(session.failure());
+                session.monitorChannel(manualId);
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.latestChannelSpectrum() == null && session.failure() == null) Thread.sleep(5);
+                });
+                assertNotNull(session.latestChannelSpectrum(), "channel spectrum preview missing while scanning suspended");
+                assertTrue(session.channels().getFirst().retainedSamples() > 0, "channel baseband empty");
 
                 // Closing it resumes the scanner.
                 SwingUtilities.invokeAndWait(() -> actions.closeChannel(manualId));
@@ -231,6 +248,12 @@ class DiscoveryLifecycleDesktopTest {
                 long candidateChannelId = scanner.channels().getFirst().id();
                 assertFalse(field(controller, "scannerRunning").getBoolean(controller), "candidate-row channel must suspend the scanner");
                 assertButton(false, false, scannerButton);
+                final var session2 = scanner;
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session2.channels().getFirst().retainedSamples() == 0 && session2.failure() == null) Thread.sleep(5);
+                });
+                assertTrue(session2.channels().getFirst().retainedSamples() > 0, "candidate channel baseband empty");
+                assertNull(session2.failure());
 
                 SwingUtilities.invokeAndWait(() -> actions.closeChannel(candidateChannelId));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
@@ -243,6 +266,49 @@ class DiscoveryLifecycleDesktopTest {
                 receiver.close();
             }
         }
+    }
+
+    /** Clicks "Open channel..." and confirms the single multi-row dialog with the given row values. */
+    private static void openChannelViaDialog(InspectorWindow window, String offset, String bandwidth) throws Exception {
+        java.util.concurrent.atomic.AtomicReference<Throwable> failure = new java.util.concurrent.atomic.AtomicReference<>();
+        Timer timer = new Timer(100, event -> {
+            JDialog dialog = java.util.Arrays.stream(Window.getWindows())
+                    .filter(value -> value instanceof JDialog d && d.isShowing() && d.getTitle().equals("Open channel"))
+                    .map(value -> (JDialog) value).findFirst().orElse(null);
+            if (dialog == null) return;
+            ((Timer) event.getSource()).stop();
+            try {
+                JTable table = descendants(dialog).stream().filter(JTable.class::isInstance)
+                        .map(JTable.class::cast).findFirst().orElseThrow();
+                table.setRowSelectionInterval(0, 0);
+                table.getModel().setValueAt(offset, 0, 0);
+                table.getModel().setValueAt(bandwidth, 0, 1);
+                button(dialog, "OK").doClick();
+            } catch (Throwable e) { failure.set(e); dialog.dispose(); }
+        });
+        timer.start();
+        try {
+            SwingUtilities.invokeAndWait(() -> {
+                for (var component : window.getContentPane().getComponents()) { }
+                button(window, "Open channel...").doClick();
+            });
+        } finally { timer.stop(); }
+        if (failure.get() != null) throw new AssertionError("Open channel dialog failed", failure.get());
+    }
+
+    private static AbstractButton button(java.awt.Container root, String text) {
+        for (var component : descendants(root))
+            if (component instanceof AbstractButton button && text.equals(button.getText())) return button;
+        throw new AssertionError("Missing button: " + text);
+    }
+
+    private static java.util.List<java.awt.Component> descendants(java.awt.Container root) {
+        var result = new java.util.ArrayList<java.awt.Component>();
+        for (var component : root.getComponents()) {
+            result.add(component);
+            if (component instanceof java.awt.Container container) result.addAll(descendants(container));
+        }
+        return result;
     }
 
     private static void assertButton(boolean selected, boolean enabled, JToggleButton button) throws Exception {
