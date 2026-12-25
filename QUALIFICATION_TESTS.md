@@ -1,5 +1,23 @@
 # Qualification test record
 
+## 2026-12-25: single-channel UI, one-shot channel dialog, sensitivity control
+
+UI changes per user review: (1) **Open channel...** is now a single dialog with
+one editable row per selected candidate (offset + full passband columns); the
+selected row opens the single channel. (2) **Change channel...** modifies the
+open channel's offset *and* bandwidth in one dialog, via a new
+`Session.reconfigureChannel(id, request)` API implemented in `ChannelBank`
+(ID and candidate binding preserved, filter/history restart, generation
+advances). (3) A **Sensitivity (dB above noise)** spinner sits in the scanner
+panel and updates the stored threshold directly. (4) The channel table was
+removed (`ChannelTableModel` deleted): the UI manages one channel, shown as a
+status line plus spectrum; opening a channel replaces the current one. Spec §4
+rows updated accordingly. Coverage: `ChannelBankTest.reconfigureKeepsIdAndCandidateBindingAndRestartsHistory`,
+updated `InspectorWindowDesktopTest` (single multi-row open dialog,
+change-channel dialog, sensitivity spinner, hold=0), and the lifecycle desktop
+test. Full reactor `mvn verify`: BUILD SUCCESS, exit 0 (analysis 113 tests,
+Inspector 44 JUnit tests plus all desktop/exec mains).
+
 ## 2026-12-25: UI-opened channels suspend scanner and are never auto-dropped
 
 Follow-up to the §5.0 decision 7 change after a UI report: opening a channel

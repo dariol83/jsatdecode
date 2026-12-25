@@ -160,6 +160,11 @@ public interface SignalScannerFactory {
          * status before retrying. The allowed span is provider-dependent.
          */
         default boolean retuneChannel(long id, double offsetHz) { throw new UnsupportedOperationException("Channel retuning unavailable"); }
+        /** Reconfigures one channel's offset and bandwidth, keeping its ID and
+         * candidate binding but starting a new filter, history and generation.
+         * Called on a management thread. Returns false if the ID does not exist.
+         */
+        default boolean reconfigureChannel(long id, ChannelRequest request) { throw new UnsupportedOperationException("Channel reconfiguration unavailable"); }
         /** Returns immutable current channel statuses. */
         default List<ChannelStatus> channels() { return List.of(); }
         /** Copies retained IQ for explicit inspection/export; invoked on a management thread. */

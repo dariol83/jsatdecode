@@ -74,8 +74,12 @@ The scanner samples short, separated windows and can miss bursts between them.
 The table's detected/observed window counts describe tracker evidence since
 the candidate appeared; they are not a continuous duty-cycle measurement.
 
-**Scanner settings...** is available while neither scanning nor channel
-sessions are active. It sets an analysis FFT size, input-sample hop, local
+**Sensitivity (dB above noise)** sits next to the scanner toggle and sets the
+detection threshold above the local noise median directly; like the other
+scanner settings it applies when no scanning or channel session is active and
+is saved with the preferences. **Scanner settings...** is available while
+neither scanning nor channel sessions are active. It sets an analysis FFT size,
+input-sample hop, local
 threshold, minimum bin width, persistence, missed-window hold and candidate
 limit independently of the display FFT. A hop smaller than the FFT size
 overlaps windows; smaller hops increase processing load and may increase
@@ -97,21 +101,23 @@ off by default. Choose a threshold appropriate to the source scaling; a high
 count is a possible clipping warning only when that level represents full scale.
 Samples between scanner windows are not included.
 
-Select candidate rows or enter a manual offset with **Open channel...**, then
-enter a full usable passband that includes the sidebands of interest. The
-provider checks its filter and frequency-span constraints and reports rejected
-requests. Select one channel row to see its extracted spectrum in the sidebar;
-the plot is relative to that channel centre and its dB values are uncalibrated.
-It waits for a complete window of non-transient samples. The table shows
-relative power and retained samples, not evidence of signal identity or
-continuous source reception. Opening a channel (manual offset or a selected
+Select candidate rows (or leave the table empty for a manual channel) with
+**Open channel...**: a single dialog shows one editable row per candidate with
+offset and full usable passband (include the sidebands of interest), and opens
+the selected row. The UI manages a single channel: opening a new one replaces
+the current one. The provider checks its filter and frequency-span constraints
+and reports rejected requests. The channel line shows offset, passband, rate,
+relative power, continuity generation and sampled occupancy — not evidence of
+signal identity or continuous source reception. **Change channel...** modifies
+the open channel's offset and passband in one dialog. The extracted spectrum
+appears in the sidebar, relative to the channel centre; its dB values are
+uncalibrated. It waits for a complete window of non-transient samples. Opening a channel (manual offset or a selected
 candidate row) pauses the scanner — the **Start scanner** toggle is disabled
 while a channel is active — and closing the last open channel resumes it if
 it was running. Channels opened from the UI are never dropped automatically,
 even if their signal disappears; they stay until explicitly stopped. Stopping
-the scanner leaves opened channels running; stopping a selected channel
-leaves the others running. A source update or disconnect stops the analysis
-session and its channels.
+the scanner leaves the open channel running. A source update or disconnect
+stops the analysis session and its channel.
 **Reset selected channel** clears only that channel's filter and retained IQ,
 increments its continuity generation and restarts its transient interval.
 

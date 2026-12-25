@@ -55,6 +55,31 @@ public final class ChannelBank {
         if (channels.size() >= maxChannels) throw new IllegalStateException("Channel count limit reached");
         long needed = config.historySamples() * 8L;
         if (needed > maxBytes - bytes) throw new IllegalArgumentException("Channel history budget exceeded");
+        var extractor = buildExtractor(config);
+        long id = nextId++;
+        channels.put(id, new Channel(id, config, extractor, candidateId, holdWindows));
+        bytes += needed;
+        return id;
+    }
+
+    /** Reconfigures one channel's offset and bandwidth in place, keeping its ID
+     * and candidate binding; the filter, history and generation restart. */
+    public boolean reconfigureChannel(long id, Config config) {
+        Channel channel = channels.get(id);
+        if (channel == null) return false;
+        Objects.requireNonNull(config);
+        long needed = config.historySamples() * 8L;
+        long old = channel.config.historySamples() * 8L;
+        if (needed - old > maxBytes - bytes) throw new IllegalArgumentException("Channel history budget exceeded");
+        var extractor = buildExtractor(config);
+        bytes += needed - old;
+        channel.config = config;
+        channel.extractor = extractor;
+        channel.reset();
+        return true;
+    }
+
+    private ChannelExtractor buildExtractor(Config config) {
         double pass = config.bandwidthHz() / 2;
         double stop = inputRate * 0.9 / (2 * config.decimation());
         if (!(pass < stop) || Math.abs(config.offsetHz()) + stop >= inputRate / 2)
@@ -69,10 +94,7 @@ public final class ChannelBank {
             if (magnitude > 0.001)
                 throw new IllegalArgumentException("Filter does not meet sampled 60 dB stopband target");
         }
-        long id = nextId++;
-        channels.put(id, new Channel(id, config, extractor, candidateId, holdWindows));
-        bytes += needed;
-        return id;
+        return extractor;
     }
 
     /** Removes one channel, releasing its history without altering the others. */
@@ -259,7 +281,7 @@ public final class ChannelBank {
     private final class Channel {
         final long id;
         Config config;
-        final ChannelExtractor extractor;
+        ChannelExtractor extractor;
         final float[] ring;
         int write, size;
         long firstIndex, validFrom, generation;

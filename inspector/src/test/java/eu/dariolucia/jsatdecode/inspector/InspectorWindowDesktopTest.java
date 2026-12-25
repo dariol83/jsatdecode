@@ -153,27 +153,30 @@ public final class InspectorWindowDesktopTest {
                         "Scanner selection did not survive an update");
                 openCandidateChannel(window);
                 check(actions.selectedCandidates.equals(List.of(selectedId)) && actions.selectedBandwidth == 600
-                                && actions.selectedHold == 3,
+                                && actions.selectedHold == 0,
                         "Candidate selection, bandwidth or hold did not reach the channel action");
                 button(window, "Stop scanner").doClick();
                 check(actions.scannerStops == 1, "Scanner stop action missing");
                 window.setDiscovery(false, false, "Scanner off");
+                JSpinner sensitivity = labeled(window, "Sensitivity (dB above noise)", JSpinner.class);
+                sensitivity.setValue(30.0);
+                check(actions.scannerSettings != null && actions.scannerSettings.thresholdDb() == 30.0,
+                        "Sensitivity spinner did not update the scanner threshold");
+                sensitivity.setValue(25.0);
                 var channelRequest = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 128);
                 window.displayChannels(List.of(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelStatus(11, channelRequest, 2000, 128, 128, 0, 0.25)));
                 check(!button(window, "Scanner settings...").isEnabled(), "Scanner settings enabled with an active channel");
-                JTable channelTable = descendants(window).stream().filter(JTable.class::isInstance).map(JTable.class::cast)
-                        .filter(table -> table.getModel() instanceof ChannelTableModel).findFirst().orElseThrow();
-                channelTable.setRowSelectionInterval(0, 0);
-                check(window.selectedChannelId() == 11, "Selected channel ID did not reach spectrum preview");
+                check(!sensitivity.isEnabled(), "Sensitivity spinner enabled with an active channel");
+                check(window.selectedChannelId() == 11, "Active channel ID did not reach the spectrum preview");
                 double[] channelPower = new double[1024];
                 channelPower[512] = 1;
                 window.displayChannelSpectrum(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelSpectrum(
                         11, 0, 0, 0, 2000, WindowFunction.HANN, channelPower));
                 button(window, "Reset selected channel").doClick();
                 check(actions.resetChannel == 11, "Selected channel reset action missing");
-                editChannelOffset(window, "1500");
-                check(actions.retunedChannel == 11 && actions.retunedOffset == 1500,
-                        "Selected channel retune action or offset missing");
+                editChannel(window, "1500", "800");
+                check(actions.reconfiguredChannel == 11 && actions.reconfiguredOffset == 1500 && actions.reconfiguredBandwidth == 800,
+                        "Channel reconfigure action, offset or bandwidth missing");
                 check(button(window, "Stop selected channel").isEnabled(), "Channel stop disabled while active");
                 button(window, "Stop selected channel").doClick();
                 check(actions.stoppedChannel == 11, "Selected channel stop action missing");
@@ -329,48 +332,48 @@ public final class InspectorWindowDesktopTest {
         if (failure.get() != null) throw new AssertionError("Scanner settings dialog failed", failure.get());
     }
 
-    private static void editChannelOffset(InspectorWindow window, String offset) {
+    private static void editChannel(InspectorWindow window, String offset, String bandwidth) {
         AtomicReference<Throwable> failure = new AtomicReference<>();
         Timer timer = new Timer(100, event -> {
             JDialog dialog = java.util.Arrays.stream(Window.getWindows())
-                    .filter(value -> value instanceof JDialog d && d.isShowing())
+                    .filter(value -> value instanceof JDialog d && d.isShowing() && d.getTitle().equals("Change channel"))
                     .map(value -> (JDialog) value).findFirst().orElse(null);
             if (dialog == null) return;
             ((Timer) event.getSource()).stop();
             try {
-                JTextField field = descendants(dialog).stream().filter(JTextField.class::isInstance)
-                        .map(JTextField.class::cast).findFirst().orElseThrow();
-                field.setText(offset);
+                List<JTextField> fields = descendants(dialog).stream().filter(JTextField.class::isInstance)
+                        .map(JTextField.class::cast).toList();
+                fields.get(0).setText(offset);
+                fields.get(1).setText(bandwidth);
                 button(dialog, "OK").doClick();
             } catch (Throwable e) { failure.set(e); dialog.dispose(); }
         });
         timer.start();
-        try { button(window, "Change selected channel offset...").doClick(); }
+        try { button(window, "Change channel...").doClick(); }
         finally { timer.stop(); }
-        if (failure.get() != null) throw new AssertionError("Channel retune dialog failed", failure.get());
+        if (failure.get() != null) throw new AssertionError("Channel change dialog failed", failure.get());
     }
 
     private static void openCandidateChannel(InspectorWindow window) {
         AtomicReference<Throwable> failure = new AtomicReference<>();
-        int[] step = {0};
         Timer timer = new Timer(100, event -> {
             JDialog dialog = java.util.Arrays.stream(Window.getWindows())
-                    .filter(value -> value instanceof JDialog d && d.isShowing())
+                    .filter(value -> value instanceof JDialog d && d.isShowing() && d.getTitle().equals("Open channel"))
                     .map(value -> (JDialog) value).findFirst().orElse(null);
             if (dialog == null) return;
+            ((Timer) event.getSource()).stop();
             try {
-                JTextField field = descendants(dialog).stream().filter(JTextField.class::isInstance)
-                        .map(JTextField.class::cast).findFirst().orElseThrow();
-                field.setText(step[0]++ == 0 ? "600" : "3");
-                if (step[0] == 2) ((Timer) event.getSource()).stop();
+                JTable table = descendants(dialog).stream().filter(JTable.class::isInstance)
+                        .map(JTable.class::cast).findFirst().orElseThrow();
+                table.setRowSelectionInterval(0, 0);
+                table.getModel().setValueAt("600", 0, 1);
                 button(dialog, "OK").doClick();
-            } catch (Throwable e) { failure.set(e); ((Timer) event.getSource()).stop(); dialog.dispose(); }
+            } catch (Throwable e) { failure.set(e); dialog.dispose(); }
         });
         timer.start();
         try { button(window, "Open channel...").doClick(); }
         finally { timer.stop(); }
-        if (failure.get() != null) throw new AssertionError("Candidate channel dialog failed", failure.get());
-        check(step[0] == 2, "Candidate channel dialogs did not complete");
+        if (failure.get() != null) throw new AssertionError("Channel open dialog failed", failure.get());
     }
 
     private static AbstractButton button(Container root, String text) {
@@ -395,8 +398,8 @@ public final class InspectorWindowDesktopTest {
     private static final class FakeActions implements InspectorWindow.Actions {
         final CountDownLatch fftChanged = new CountDownLatch(1);
         int connections, disconnections, recordings, stops, tests, updates, scannerStarts, scannerStops;
-        long stoppedChannel = -1, resetChannel = -1, retunedChannel = -1;
-        double retunedOffset;
+        long stoppedChannel = -1, resetChannel = -1, reconfiguredChannel = -1;
+        double reconfiguredOffset, reconfiguredBandwidth;
         List<Long> selectedCandidates = List.of();
         double selectedBandwidth;
         int selectedHold;
@@ -425,7 +428,9 @@ public final class InspectorWindowDesktopTest {
         }
         @Override public void closeChannel(long id) { stoppedChannel = id; }
         @Override public void resetChannel(long id) { resetChannel = id; }
-        @Override public void retuneChannel(long id, double offsetHz) { retunedChannel = id; retunedOffset = offsetHz; }
+        @Override public void reconfigureChannel(long id, double offsetHz, double bandwidthHz) {
+            reconfiguredChannel = id; reconfiguredOffset = offsetHz; reconfiguredBandwidth = bandwidthHz;
+        }
         @Override
         public void close(InspectorSettings settings) { closedSettings = settings; }
     }

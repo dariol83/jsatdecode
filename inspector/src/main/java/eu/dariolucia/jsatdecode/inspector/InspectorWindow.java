@@ -42,7 +42,7 @@ final class InspectorWindow extends JFrame {
         default void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) { }
         default void closeChannel(long id) { }
         default void resetChannel(long id) { }
-        default void retuneChannel(long id, double offsetHz) { }
+        default void reconfigureChannel(long id, double offsetHz, double bandwidthHz) { }
         default void exportChannel(long id, Path path) { }
         void close(InspectorSettings settings);
     }
@@ -83,12 +83,13 @@ final class InspectorWindow extends JFrame {
     private final JButton openChannel = new JButton("Open channel...");
     private final JButton closeChannel = new JButton("Stop selected channel");
     private final JButton resetChannel = new JButton("Reset selected channel");
-    private final JButton retuneChannel = new JButton("Change selected channel offset...");
+    private final JButton retuneChannel = new JButton("Change channel...");
     private final JButton exportChannel = new JButton("Export selected channel...");
-    private final ChannelTableModel channelModel = new ChannelTableModel();
-    private final JTable channelTable = new JTable(channelModel);
     private final JLabel channelStatus = new JLabel("No channels");
     private boolean channelActive;
+    private long activeChannelId = -1;
+    private SignalScannerFactory.ChannelStatus activeChannel;
+    private JSpinner sensitivity;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
@@ -159,6 +160,12 @@ final class InspectorWindow extends JFrame {
         averagingDomain.getAccessibleContext().setAccessibleName("FFT averaging domain");
         waterfallRate = integerSpinner(initial.waterfallRate(), 1, 15, 1);
         waterfallRate.setToolTipText("Waterfall lines per second, independent of the spectrum update rate.");
+        var scannerDefaults = initial.scannerSettings() == null
+                ? SignalScannerFactory.ScannerSettings.defaults(initial.effectiveSampleRate()) : initial.scannerSettings();
+        sensitivity = decimalSpinner(scannerDefaults.thresholdDb(), 0.1, 100, 0.5, "0.0");
+        sensitivity.setToolTipText("Scanner sensitivity: detection threshold in dB above the local noise median. "
+                + "Applied to the stored scanner settings; a running scanner is unaffected.");
+        sensitivity.addChangeListener(event -> applySensitivity());
         storageFolder = new JTextField(initial.storageFolder().toString(), 16);
         storageFolder.setToolTipText("Folder for IQ recordings (.cf32 or .cs16).");
         storageFormat = new JComboBox<>(RecordingFormat.values());
@@ -242,36 +249,21 @@ final class InspectorWindow extends JFrame {
         discoverySettings.addActionListener(event -> editDiscoverySettings());
         openChannel.addActionListener(event -> requestChannels());
         closeChannel.addActionListener(event -> {
-            int row = channelTable.getSelectedRow();
-            if (row >= 0) actions.closeChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)));
+            if (activeChannelId >= 0) actions.closeChannel(activeChannelId);
         });
         resetChannel.addActionListener(event -> {
-            int row = channelTable.getSelectedRow();
-            if (row >= 0) actions.resetChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)));
+            if (activeChannelId >= 0) actions.resetChannel(activeChannelId);
         });
-        retuneChannel.addActionListener(event -> {
-            int row = channelTable.getSelectedRow();
-            if (row < 0) { inputError(new IllegalArgumentException("Select a channel first")); return; }
-            int modelRow = channelTable.convertRowIndexToModel(row);
-            String value = JOptionPane.showInputDialog(this, "New channel offset from input centre (Hz):",
-                    channelModel.getValueAt(modelRow, 1).toString());
-            if (value == null) return;
-            try {
-                double offset = Double.parseDouble(value.trim());
-                if (!Double.isFinite(offset)) throw new IllegalArgumentException("Offset must be finite");
-                actions.retuneChannel(channelModel.idAt(modelRow), offset);
-            } catch (IllegalArgumentException e) { inputError(e); }
-        });
+        retuneChannel.addActionListener(event -> requestChannelChange());
         exportChannel.addActionListener(event -> {
-            int row = channelTable.getSelectedRow();
-            if (row < 0) { inputError(new IllegalArgumentException("Select a channel first")); return; }
+            if (activeChannelId < 0) { inputError(new IllegalArgumentException("No channel is open")); return; }
             JFileChooser chooser = new JFileChooser();
             chooser.setDialogTitle("Export channel IQ as CF32");
             if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
             Path file = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
             if (!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".cf32"))
                 file = file.resolveSibling(file.getFileName() + ".cf32");
-            actions.exportChannel(channelModel.idAt(channelTable.convertRowIndexToModel(row)), file);
+            actions.exportChannel(activeChannelId, file);
         });
         browse.addActionListener(event -> chooseFolder());
         sourceSelector.addActionListener(event -> sourceChanged());
@@ -512,23 +504,29 @@ final class InspectorWindow extends JFrame {
 
     void displayChannels(List<SignalScannerFactory.ChannelStatus> channels) {
         requireEdt();
-        int selected = channelTable.getSelectedRow();
-        long selectedId = selected < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(selected));
+        // The UI manages a single channel; extra entries are not selectable.
         channelActive = !channels.isEmpty();
-        channelModel.setChannels(channels);
-        int row = channelModel.rowForId(selectedId);
-        if (row >= 0) {
-            int view = channelTable.convertRowIndexToView(row);
-            if (view >= 0) channelTable.setRowSelectionInterval(view, view);
+        activeChannel = channelActive ? channels.getFirst() : null;
+        activeChannelId = activeChannel == null ? -1 : activeChannel.id();
+        if (activeChannel == null) {
+            channelStatus.setText("No channels");
+            channelSpectrum.apply(null);
+        } else {
+            var c = activeChannel;
+            String text = "Channel #" + c.id() + ": " + c.request().offsetHz() + " Hz, passband "
+                    + c.request().bandwidthHz() + " Hz, " + c.sampleRate() + " sps, power " + c.latestMeanPower()
+                    + ", gen " + c.generation() + ", occupied " + c.occupiedWindows() + "/" + c.observedWindows()
+                    + (c.candidateId() == 0 ? " (manual)" : " (candidate " + c.candidateId() + ")");
+            channelStatus.setText(text);
+            channelStatus.setToolTipText("Relative power is uncalibrated. Sampled occupancy is the fraction of reliable "
+                    + "scanner windows with a detection overlapping the channel; it is not continuous-time duty cycle.");
         }
-        if (selectedChannelId() < 0) channelSpectrum.apply(null);
         updateEnabled();
     }
 
     long selectedChannelId() {
         requireEdt();
-        int row = channelTable.getSelectedRow();
-        return row < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(row));
+        return activeChannelId;
     }
 
     void displayChannelSpectrum(SignalScannerFactory.ChannelSpectrum observation) {
@@ -555,28 +553,63 @@ final class InspectorWindow extends JFrame {
         channelDrops.setToolTipText(details);
     }
 
+    /** Single dialog with one editable row per selected candidate (or one blank
+     * manual row); the selected row defines the one channel to open. */
     private void requestChannels() {
-        List<Double> offsets = new ArrayList<>();
+        var model = new javax.swing.table.DefaultTableModel(new Object[]{"Offset from centre (Hz)", "Bandwidth (Hz)"}, 0) {
+            @Override public boolean isCellEditable(int row, int column) { return true; }
+        };
         List<Long> candidateIds = new ArrayList<>();
         for (int row : discoveryTable.getSelectedRows()) {
             int modelRow = discoveryTable.convertRowIndexToModel(row);
-            offsets.add(discoveryModel.offsetAt(modelRow));
             candidateIds.add(discoveryModel.idAt(modelRow));
+            model.addRow(new Object[]{Double.toString(discoveryModel.offsetAt(modelRow)), "10000"});
         }
+        if (candidateIds.isEmpty()) {
+            candidateIds.add(0L);
+            model.addRow(new Object[]{"0", "10000"});
+        }
+        JTable table = new JTable(model);
+        table.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+        table.setRowSelectionInterval(0, 0);
+        table.setToolTipText("Full usable channel passband in Hz; include meaningful sidebands. "
+                + "Only the selected row is opened: the UI manages a single channel.");
+        JPanel editor = new JPanel(new BorderLayout(6, 6));
+        editor.add(new JLabel("Select the row to open and edit its offset and passband:"), BorderLayout.NORTH);
+        editor.add(new JScrollPane(table), BorderLayout.CENTER);
+        table.setPreferredScrollableViewportSize(new Dimension(260, Math.max(40, 22 * model.getRowCount())));
+        if (JOptionPane.showConfirmDialog(this, editor, "Open channel", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        int row = table.getSelectedRow();
+        if (row < 0) row = 0;
         try {
-            if (offsets.isEmpty()) {
-                String offset = JOptionPane.showInputDialog(this, "Channel centre offset from input centre (Hz):", "0");
-                if (offset == null) return;
-                offsets.add(Double.parseDouble(offset.trim()));
-            }
-            String width = JOptionPane.showInputDialog(this, "Full usable channel passband (Hz). Include meaningful sidebands:", "10000");
-            if (width == null) return;
-            double bandwidth = Double.parseDouble(width.trim());
-            if (!Double.isFinite(bandwidth) || bandwidth <= 0 || offsets.stream().anyMatch(value -> !Double.isFinite(value)))
-                throw new IllegalArgumentException("Enter finite channel offsets and a positive passband");
+            double offset = Double.parseDouble(model.getValueAt(row, 0).toString().trim());
+            double bandwidth = Double.parseDouble(model.getValueAt(row, 1).toString().trim());
+            if (!Double.isFinite(offset) || !Double.isFinite(bandwidth) || bandwidth <= 0)
+                throw new IllegalArgumentException("Enter a finite offset and a positive passband");
+            long candidateId = candidateIds.get(row);
             // UI-opened channels use an indefinite hold and suspend the scanner (§5.0 decision 7).
-            if (candidateIds.isEmpty()) actions.openChannels(List.copyOf(offsets), bandwidth);
-            else actions.openCandidateChannels(List.copyOf(candidateIds), List.copyOf(offsets), bandwidth, 0);
+            if (candidateId == 0) actions.openChannels(List.of(offset), bandwidth);
+            else actions.openCandidateChannels(List.of(candidateId), List.of(offset), bandwidth, 0);
+        } catch (IllegalArgumentException e) { inputError(e); }
+    }
+
+    /** Single dialog to modify the open channel's offset and bandwidth. */
+    private void requestChannelChange() {
+        if (activeChannelId < 0 || activeChannel == null) { inputError(new IllegalArgumentException("No channel is open")); return; }
+        JTextField offset = new JTextField(Double.toString(activeChannel.request().offsetHz()), 12);
+        JTextField bandwidth = new JTextField(Double.toString(activeChannel.request().bandwidthHz()), 12);
+        JPanel editor = new JPanel(new GridLayout(0, 2, 6, 6));
+        editor.add(new JLabel("Offset from input centre (Hz)")); editor.add(offset);
+        editor.add(new JLabel("Full usable passband (Hz)")); editor.add(bandwidth);
+        if (JOptionPane.showConfirmDialog(this, editor, "Change channel", JOptionPane.OK_CANCEL_OPTION,
+                JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        try {
+            double newOffset = Double.parseDouble(offset.getText().trim());
+            double newBandwidth = Double.parseDouble(bandwidth.getText().trim());
+            if (!Double.isFinite(newOffset) || !Double.isFinite(newBandwidth) || newBandwidth <= 0)
+                throw new IllegalArgumentException("Enter a finite offset and a positive passband");
+            actions.reconfigureChannel(activeChannelId, newOffset, newBandwidth);
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
@@ -594,21 +627,20 @@ final class InspectorWindow extends JFrame {
                 + "Possible symmetry and parent links are geometric only; they do not establish related transmitters.");
         JScrollPane table = new JScrollPane(discoveryTable);
         table.setPreferredSize(new Dimension(275, 130));
+        JPanel sensitivityRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
+        JLabel sensitivityLabel = new JLabel("Sensitivity (dB above noise)");
+        sensitivityLabel.setLabelFor(sensitivity);
+        sensitivityRow.add(sensitivityLabel);
+        sensitivityRow.add(sensitivity);
         fullRow(panel, 0, discovery);
         fullRow(panel, 1, discoveryStatus);
-        fullRow(panel, 2, discoveryOverlay);
-        fullRow(panel, 3, table);
-        channelTable.setAutoCreateRowSorter(true);
-        channelTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        channelTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
-        channelTable.setToolTipText("Relative power is uncalibrated. Sampled occupancy is the fraction of reliable scanner windows with a detection overlapping the channel; it is not continuous-time duty cycle. Candidate hold is measured in reliable windows; zero means indefinite.");
-        JScrollPane channels = new JScrollPane(channelTable);
-        channels.setPreferredSize(new Dimension(275, 100));
-        fullRow(panel, 4, openChannel);
-        fullRow(panel, 5, closeChannel);
-        fullRow(panel, 6, resetChannel);
-        fullRow(panel, 7, channelStatus);
-        fullRow(panel, 8, channels);
+        fullRow(panel, 2, sensitivityRow);
+        fullRow(panel, 3, discoveryOverlay);
+        fullRow(panel, 4, table);
+        fullRow(panel, 5, openChannel);
+        fullRow(panel, 6, closeChannel);
+        fullRow(panel, 7, resetChannel);
+        fullRow(panel, 8, channelStatus);
         fullRow(panel, 9, exportChannel);
         fullRow(panel, 10, channelDrops);
         fullRow(panel, 11, channelSpectrum);
@@ -619,6 +651,20 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 13, gaussianNoiseAssumed);
         fullRow(panel, 14, retuneChannel);
         return panel;
+    }
+
+    private void applySensitivity() {
+        try {
+            commit(sensitivity, "scanner sensitivity");
+            var base = lastValidSettings.scannerSettings() == null
+                    ? SignalScannerFactory.ScannerSettings.defaults(settings().effectiveSampleRate())
+                    : lastValidSettings.scannerSettings();
+            var updated = new SignalScannerFactory.ScannerSettings(base.fftSize(), base.hopSamples(), number(sensitivity),
+                    base.minBins(), base.persistence(), base.maxMisses(), base.maxCandidates(), base.masks(),
+                    base.inputLevelThreshold());
+            lastValidSettings = lastValidSettings.withScannerSettings(updated);
+            actions.changeDiscoverySettings(updated);
+        } catch (IllegalArgumentException e) { inputError(e); }
     }
 
     private void editDiscoverySettings() {
@@ -823,13 +869,15 @@ final class InspectorWindow extends JFrame {
         recording.setEnabled(connected && !connectionBusy && !recordingBusy && !closing && !testing);
         // The scanner stays suspended while a channel is active (§5.0 decision 7).
         discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing && !channelActive);
-        discoverySettings.setEnabled(!scanning && !scannerBusy && !channelBusy && channelModel.getRowCount() == 0
-                && !connectionBusy && !sourceUpdating && !closing && !testing);
+        boolean scannerConfigurable = !scanning && !scannerBusy && !channelBusy && !channelActive
+                && !connectionBusy && !sourceUpdating && !closing && !testing;
+        discoverySettings.setEnabled(scannerConfigurable);
+        sensitivity.setEnabled(scannerConfigurable);
         openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing);
-        closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
-        resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
-        exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
-        retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelModel.getRowCount() > 0);
+        closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         boolean folderEnabled = !storing && !recordingBusy && !closing && !testing;
         storageFolder.setEnabled(folderEnabled);
         storageFormat.setEnabled(folderEnabled);

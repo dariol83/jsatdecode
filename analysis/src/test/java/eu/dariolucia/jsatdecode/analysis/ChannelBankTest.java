@@ -78,6 +78,33 @@ class ChannelBankTest {
         assertThrows(IllegalArgumentException.class, () -> bank.history(candidateChannel));
     }
 
+    @Test void reconfigureKeepsIdAndCandidateBindingAndRestartsHistory() {
+        var bank = new ChannelBank(8000, 2, 32768);
+        long manual = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024));
+        long candidate = bank.add(new ChannelBank.Config(-1000, 600, 4, 127, 1024), 7, 3);
+        // Feed some input so histories are nonempty.
+        bank.process(tones(0, 2048));
+        long generation = bank.statuses().stream().filter(s -> s.id() == candidate).findFirst().orElseThrow().generation();
+        assertTrue(bank.reconfigureChannel(candidate, new ChannelBank.Config(-1000, 800, 4, 255, 512)));
+        var statuses = bank.statuses();
+        var changed = statuses.stream().filter(s -> s.id() == candidate).findFirst().orElseThrow();
+        assertEquals(7, changed.candidateId(), "candidate binding must survive reconfiguration");
+        assertEquals(3, changed.holdWindows());
+        assertEquals(-1000, changed.config().offsetHz());
+        assertEquals(800, changed.config().bandwidthHz());
+        assertEquals(4, changed.config().decimation());
+        assertEquals(generation + 1, changed.generation(), "reconfiguration must advance the generation");
+        assertEquals(0, changed.retainedSamples(), "history must restart on reconfiguration");
+        var other = statuses.stream().filter(s -> s.id() == manual).findFirst().orElseThrow();
+        assertTrue(other.retainedSamples() > 0, "other channels are unaffected");
+        assertFalse(bank.reconfigureChannel(999, new ChannelBank.Config(0, 600, 4, 127, 1024)));
+        assertThrows(IllegalArgumentException.class,
+                () -> bank.reconfigureChannel(candidate, new ChannelBank.Config(3900, 600, 4, 127, 1024)));
+        // Channel still processes contiguous input after reconfiguration.
+        bank.process(tones(2048, 1024));
+        assertTrue(bank.statuses().stream().filter(s -> s.id() == candidate).findFirst().orElseThrow().retainedSamples() > 0);
+    }
+
     @Test void indefiniteHoldCandidateChannelIsNeverDroppedOnSignalLoss() {
         var bank = new ChannelBank(8000, 1, 8192);
         long id = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 1, 0);

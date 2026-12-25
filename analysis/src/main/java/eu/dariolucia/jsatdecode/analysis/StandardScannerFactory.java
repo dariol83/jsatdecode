@@ -80,6 +80,10 @@ public final class StandardScannerFactory implements SignalScannerFactory {
         @Override public boolean closeChannel(long id) { return ingress.closeChannel(id); }
         @Override public boolean resetChannel(long id) { return ingress.resetChannel(id); }
         @Override public boolean retuneChannel(long id, double offsetHz) { return ingress.retuneChannel(id, offsetHz); }
+        @Override public boolean reconfigureChannel(long id, ChannelRequest request) {
+            return ingress.reconfigureChannel(id, new ChannelBank.Config(request.offsetHz(), request.bandwidthHz(),
+                    request.decimation(), request.taps(), request.historySamples()));
+        }
         @Override public List<ChannelStatus> channels() {
             return ingress.channels().stream().map(status -> {
                 var c = status.config();

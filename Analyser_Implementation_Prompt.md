@@ -262,12 +262,12 @@ Integrate an optional, collapsible or separate `Signal Discovery & Analysis` pan
 
 | UI element | Required behaviour |
 |---|---|
-| Scanner on/off | Starts/stops discovery independently of acquisition and recording; visible state and errors. Opening a channel via the UI suspends the scanner (toggle disabled while a channel is active); closing the last channel resumes it if it was running |
+| Scanner on/off | Starts/stops discovery independently of acquisition and recording; visible state and errors. A sensitivity control (detection threshold in dB above the local noise median) is exposed directly in the scanner panel. Opening a channel via the UI suspends the scanner (toggle disabled while a channel is active); closing the last channel resumes it if it was running |
 | Spectrum candidate overlay | Centre and bounds, candidate IDs/status; toggle overlay; preserve current frequency axes, waterfall rendering and spectrum scaling |
 | Candidate table | Frequency (absolute or relative), occupied bandwidth/definition, SNR or relative evidence with units, type/occupancy, age/last seen, status, quality flags; stable sorting and multi-selection |
-| Manual candidate | Select/edit frequency and bandwidth within the acquired useful passband; usable if scanner is disabled or fails; do not silently retune SDR |
-| Start/stop/reset analysis | Independent sessions per selected channel, resource-limit feedback, cancel deep jobs without stopping other sessions or recording. UI-opened channels are never dropped on signal loss (indefinite hold); the engine-level candidate-loss hold remains configurable through the provider API |
-| Per-signal detail | Live time/frequency/rate/quality history; RF features; ranked alternatives, evidence and existing stages' artifacts, precise state and observation age |
+| Manual candidate | One dialog with multiple editable rows (offset + full passband per row, pre-filled from selected candidates or a blank manual row); the selected row opens the single channel within the acquired useful passband; do not silently retune SDR |
+| Start/stop/reset analysis | The UI manages a single channel: opening a channel replaces the current one, and the open channel can be modified (offset and bandwidth) through one dialog. UI-opened channels are never dropped on signal loss (indefinite hold); the engine-level candidate-loss hold remains configurable through the provider API |
+| Per-signal detail | Single-channel detail panel (no table, since the UI manages one channel): live time/frequency/rate/quality history; RF features; ranked alternatives, evidence and existing stages' artifacts, precise state and observation age |
 | Hypothesis controls | Pin/enable/disable/try alternatives, declare manual priors, cap duration and complexity; history of accepted/rejected/insufficient trials |
 | Visualisations (introduced when meaningful) | Channel spectrum/time trace, instantaneous phase/frequency, constellation, symbol-rate/periodicity plots, marker/frame offsets, coding/CRC statistics; clearly identify the input stage and units |
 | Export actions | Session report JSON plus concise text summary (or CSV for tabular data), optional selected IQ/bits/soft bits/frame outputs; choose destination; no disk writes merely from scanning |

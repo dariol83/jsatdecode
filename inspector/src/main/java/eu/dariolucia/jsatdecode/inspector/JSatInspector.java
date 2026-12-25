@@ -243,6 +243,8 @@ public final class JSatInspector {
                     SignalScannerFactory.Session active = ensureAnalysisSession();
                     double rate = receiver.sampleRate();
                     boolean verified = true;
+                    // The UI manages a single channel: opening a new one replaces the current one.
+                    for (var existing : List.copyOf(active.channels())) active.closeChannel(existing.id());
                     for (int index = 0; index < offsets.size(); index++) {
                         double offset = offsets.get(index);
                         verified &= ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offset, bandwidthHz);
@@ -351,20 +353,22 @@ public final class JSatInspector {
         }
 
         @Override
-        public void retuneChannel(long id, double offsetHz) {
-            window.setChannelBusy(true, "Retuning channel...");
+        public void reconfigureChannel(long id, double offsetHz, double bandwidthHz) {
+            window.setChannelBusy(true, "Reconfiguring channel...");
             submit(() -> {
                 try {
                     SignalScannerFactory.Session active = discovery;
                     if (active == null || receiver == null) throw new IllegalStateException("Channel no longer exists");
-                    var current = active.channels().stream().filter(c -> c.id() == id).findFirst().orElseThrow(() -> new IllegalStateException("Channel no longer exists"));
-                    boolean knownPassband = ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offsetHz, current.request().bandwidthHz());
-                    if (!active.retuneChannel(id, offsetHz)) throw new IllegalStateException("Channel no longer exists");
+                    if (active.channels().stream().noneMatch(c -> c.id() == id))
+                        throw new IllegalStateException("Channel no longer exists");
+                    boolean knownPassband = ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offsetHz, bandwidthHz);
+                    var request = ChannelRequestPlanner.plan(receiver.sampleRate(), offsetHz, bandwidthHz);
+                    if (!active.reconfigureChannel(id, request)) throw new IllegalStateException("Channel no longer exists");
                     var channels = active.channels();
                     onEdt(() -> { window.displayChannels(channels); window.displayChannelSpectrum(null);
-                        window.setChannelBusy(false, "Channel offset updated; usable passband " + (knownPassband ? "reported" : "unknown") + "; filter reacquiring"); });
+                        window.setChannelBusy(false, "Channel updated; usable passband " + (knownPassband ? "reported" : "unknown") + "; filter reacquiring"); });
                 } catch (Exception e) {
-                    LOG.log(System.Logger.Level.WARNING, "Cannot retune channel", e);
+                    LOG.log(System.Logger.Level.WARNING, "Cannot reconfigure channel", e);
                     onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
                 }
             });
