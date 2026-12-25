@@ -1,5 +1,23 @@
 # Qualification test record
 
+## 2026-12-25: UI-opened channels suspend scanner and are never auto-dropped
+
+Follow-up to the §5.0 decision 7 change after a UI report: opening a channel
+from a selected candidate row (candidate-bound, finite hold) left the
+scanner running and the channel was auto-removed when the candidate was
+lost. Decision 7 now covers **any** channel opened through the Inspector UI
+(manual offset or candidate row): opening one suspends the wideband
+scanner, closing the last open channel resumes it if it was running, and
+UI-opened channels use an indefinite hold (the hold prompt was removed from
+the UI; the engine/API candidate-loss hold remains configurable). The
+scanner toggle is disabled while any channel is active. Coverage:
+`DiscoveryLifecycleDesktopTest.openingChannelSuspendsScannerAndClosingLastChannelResumesIt`
+(manual and candidate-row paths, suspend/resume, toggle state, hold=0) and
+`ChannelBankTest.indefiniteHoldCandidateChannelIsNeverDroppedOnSignalLoss`
+(engine never expires a hold-0 candidate channel across 10 signal-less
+windows). Full reactor `mvn verify`: BUILD SUCCESS, exit 0 (analysis 112
+tests, Inspector 44 JUnit tests incl. the updated desktop test).
+
 ## 2026-12-25: manual-channel scanner suspend/resume (spec §5.0 decision 7)
 
 Spec change implemented: activating a manual channel suspends the wideband

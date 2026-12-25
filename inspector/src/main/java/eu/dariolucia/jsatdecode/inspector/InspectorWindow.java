@@ -88,7 +88,7 @@ final class InspectorWindow extends JFrame {
     private final ChannelTableModel channelModel = new ChannelTableModel();
     private final JTable channelTable = new JTable(channelModel);
     private final JLabel channelStatus = new JLabel("No channels");
-    private boolean manualChannelActive;
+    private boolean channelActive;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
@@ -514,7 +514,7 @@ final class InspectorWindow extends JFrame {
         requireEdt();
         int selected = channelTable.getSelectedRow();
         long selectedId = selected < 0 ? -1 : channelModel.idAt(channelTable.convertRowIndexToModel(selected));
-        manualChannelActive = channels.stream().anyMatch(c -> c.candidateId() == 0);
+        channelActive = !channels.isEmpty();
         channelModel.setChannels(channels);
         int row = channelModel.rowForId(selectedId);
         if (row >= 0) {
@@ -574,22 +574,16 @@ final class InspectorWindow extends JFrame {
             double bandwidth = Double.parseDouble(width.trim());
             if (!Double.isFinite(bandwidth) || bandwidth <= 0 || offsets.stream().anyMatch(value -> !Double.isFinite(value)))
                 throw new IllegalArgumentException("Enter finite channel offsets and a positive passband");
+            // UI-opened channels use an indefinite hold and suspend the scanner (§5.0 decision 7).
             if (candidateIds.isEmpty()) actions.openChannels(List.copyOf(offsets), bandwidth);
-            else {
-                String holdText = JOptionPane.showInputDialog(this,
-                        "Valid scanner windows to retain a lost candidate (0 = indefinitely):", "4");
-                if (holdText == null) return;
-                int hold = Integer.parseInt(holdText.trim());
-                if (hold < 0 || hold > 100000) throw new IllegalArgumentException("Hold must be between 0 and 100000 windows");
-                actions.openCandidateChannels(List.copyOf(candidateIds), List.copyOf(offsets), bandwidth, hold);
-            }
+            else actions.openCandidateChannels(List.copyOf(candidateIds), List.copyOf(offsets), bandwidth, 0);
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
     private JPanel discoveryGroup() {
         JPanel panel = group("Signal discovery");
         discovery.setToolTipText("Start or stop the optional scanner; recording is independent. "
-                + "Opening a manual channel pauses the scanner until the last manual channel is stopped.");
+                + "Opening a channel pauses the scanner until the last open channel is stopped.");
         discoveryTable.setAutoCreateRowSorter(true);
         discoveryTable.setSelectionMode(ListSelectionModel.MULTIPLE_INTERVAL_SELECTION);
         discoveryTable.setAutoResizeMode(JTable.AUTO_RESIZE_OFF);
@@ -827,8 +821,8 @@ final class InspectorWindow extends JFrame {
                 .anyMatch(SourcePropertyDescriptor::runtimeUpdatable);
         applySource.setEnabled(live && connected && !connectionBusy && !sourceUpdating && !closing && !testing);
         recording.setEnabled(connected && !connectionBusy && !recordingBusy && !closing && !testing);
-        // The scanner stays suspended while a manual channel is active (§5.0 decision 7).
-        discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing && !manualChannelActive);
+        // The scanner stays suspended while a channel is active (§5.0 decision 7).
+        discovery.setEnabled(connected && !connectionBusy && !sourceUpdating && !scannerBusy && !closing && !testing && !channelActive);
         discoverySettings.setEnabled(!scanning && !scannerBusy && !channelBusy && channelModel.getRowCount() == 0
                 && !connectionBusy && !sourceUpdating && !closing && !testing);
         openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing);

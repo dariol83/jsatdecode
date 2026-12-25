@@ -172,7 +172,7 @@ class DiscoveryLifecycleDesktopTest {
         }
     }
 
-    @Test void manualChannelSuspendsScannerAndClosingItResumesScanning(@TempDir Path directory) throws Exception {
+    @Test void openingChannelSuspendsScannerAndClosingLastChannelResumesIt(@TempDir Path directory) throws Exception {
         assumeFalse(GraphicsEnvironment.isHeadless(), "Requires a graphical desktop");
         try (var server = new InspectorReceiverTest.IiodServer(8192, true)) {
             var defaults = InspectorSettings.defaults();
@@ -204,7 +204,7 @@ class DiscoveryLifecycleDesktopTest {
                 assertTrue(field(controller, "scannerRunning").getBoolean(controller));
                 assertButton(true, true, scannerButton);
 
-                // Manual channel activation suspends the scanner.
+                // Opening a manual-offset channel suspends the scanner.
                 SwingUtilities.invokeAndWait(() -> actions.openChannels(java.util.List.of(1000d), 6000));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
                 var scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
@@ -212,24 +212,25 @@ class DiscoveryLifecycleDesktopTest {
                 assertEquals(1, scanner.channels().size());
                 long manualId = scanner.channels().getFirst().id();
                 assertEquals(0, scanner.channels().getFirst().candidateId(), "manual channel has no candidate binding");
-                assertFalse(field(controller, "scannerRunning").getBoolean(controller), "scanner must be suspended by manual channel");
+                assertFalse(field(controller, "scannerRunning").getBoolean(controller), "scanner must be suspended by an open channel");
                 assertButton(false, false, scannerButton);
 
-                // Closing the manual channel resumes the scanner.
+                // Closing it resumes the scanner.
                 SwingUtilities.invokeAndWait(() -> actions.closeChannel(manualId));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
-                assertTrue(field(controller, "scannerRunning").getBoolean(controller), "scanner must resume after last manual channel closed");
+                assertTrue(field(controller, "scannerRunning").getBoolean(controller), "scanner must resume after the last channel closed");
                 assertButton(true, true, scannerButton);
 
-                // A candidate-bound channel does not suspend the scanner.
-                SwingUtilities.invokeAndWait(() -> actions.openCandidateChannels(java.util.List.of(7L), java.util.List.of(2000d), 6000, 4));
+                // A candidate-row channel also suspends the scanner and uses an indefinite hold.
+                SwingUtilities.invokeAndWait(() -> actions.openCandidateChannels(java.util.List.of(7L), java.util.List.of(2000d), 6000, 0));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
                 scanner = (SignalScannerFactory.Session) field(controller, "discovery").get(controller);
                 assertEquals(1, scanner.channels().size());
                 assertEquals(7, scanner.channels().getFirst().candidateId());
+                assertEquals(0, scanner.channels().getFirst().holdWindows(), "UI-opened channels must never be auto-dropped");
                 long candidateChannelId = scanner.channels().getFirst().id();
-                assertTrue(field(controller, "scannerRunning").getBoolean(controller), "candidate channel must not suspend the scanner");
-                assertButton(true, true, scannerButton);
+                assertFalse(field(controller, "scannerRunning").getBoolean(controller), "candidate-row channel must suspend the scanner");
+                assertButton(false, false, scannerButton);
 
                 SwingUtilities.invokeAndWait(() -> actions.closeChannel(candidateChannelId));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);

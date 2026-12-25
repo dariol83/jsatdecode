@@ -104,11 +104,11 @@ requests. Select one channel row to see its extracted spectrum in the sidebar;
 the plot is relative to that channel centre and its dB values are uncalibrated.
 It waits for a complete window of non-transient samples. The table shows
 relative power and retained samples, not evidence of signal identity or
-continuous source reception. Opening a **manual** channel pauses the scanner
-(the **Start scanner** toggle is disabled while a manual channel is active);
-closing the last manual channel resumes it if it was running. Manual channels
-are never dropped automatically, even if their signal disappears — only
-candidate-bound channels follow the configured candidate-loss hold. Stopping
+continuous source reception. Opening a channel (manual offset or a selected
+candidate row) pauses the scanner — the **Start scanner** toggle is disabled
+while a channel is active — and closing the last open channel resumes it if
+it was running. Channels opened from the UI are never dropped automatically,
+even if their signal disappears; they stay until explicitly stopped. Stopping
 the scanner leaves opened channels running; stopping a selected channel
 leaves the others running. A source update or disconnect stops the analysis
 session and its channels.

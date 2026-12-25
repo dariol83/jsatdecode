@@ -78,6 +78,22 @@ class ChannelBankTest {
         assertThrows(IllegalArgumentException.class, () -> bank.history(candidateChannel));
     }
 
+    @Test void indefiniteHoldCandidateChannelIsNeverDroppedOnSignalLoss() {
+        var bank = new ChannelBank(8000, 1, 8192);
+        long id = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 1, 0);
+        var tracker = new CandidateTracker(2, 1, 2, 8);
+        var region = new SpectralDetector.Region(1000, 1000, 8, 1, 640, 640, false, SpectralDetector.Method.LOCAL_MEDIAN);
+        var signal = new SpectralDetector.Detection(java.util.List.of(region), 0, 1);
+        var empty = new SpectralDetector.Detection(java.util.List.of(), 0, 0);
+        bank.observe(new StreamingScanner.Observation(0, 0, 0, signal, tracker.update(0, signal), 0), 1024);
+        for (int window = 1; window <= 10; window++)
+            bank.observe(new StreamingScanner.Observation(window * 1024L, 0, 0, empty, tracker.update(window * 1024L, empty), 0), 1024);
+        assertEquals(1, bank.statuses().size(), "indefinite-hold channel must survive signal loss");
+        assertEquals(id, bank.statuses().getFirst().id());
+        assertEquals(0, bank.statuses().getFirst().missedWindows());
+        assertEquals(11, bank.statuses().getFirst().observedWindows());
+    }
+
     @Test void holdResetsWhenTheSameCandidateReturns() {
         var bank = new ChannelBank(8000, 1, 8192);
         long id = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024), 1, 2);
