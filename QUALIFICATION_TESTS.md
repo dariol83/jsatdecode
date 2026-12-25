@@ -1,5 +1,49 @@
 # Qualification test record
 
+## 2026-12-25: broader Phase 1 stress and synthetic matrices
+
+Three new deterministic test classes extend the Phase 1 evidence without
+hardware, real captures or a Windows host; all tolerances were fixed before
+running. Linux x86-64, OpenJDK 25.0.5.1, Maven 3.10.2.
+
+- `ScannerLifecycleStressTest` (P1-G05): four sessions with interleaved
+  feeders and 1,000 retune/scan-toggle/open-close cycles each, with exact
+  per-session offer accounting (accepted + dropped == offered), full drain
+  and worker-leak checks; 200 rapid open/offer/scan-toggle/close cycles; a
+  saturated single-slot ingress against a one-window-per-block worker
+  (300 leased offers) verifying drop-category accounting
+  (lock+queue+budget == dropped), zero outstanding source-pool leases after
+  every offer and after close, and drain to processed == accepted; and a
+  cross-session gap test where a 1,024-sample gap resets only the affected
+  session (new generation, no reused track ID) while the other session is
+  unchanged. Finite stress, not an exhaustive proof of all thread schedules.
+- `PhaseOneDetectionMatrixTest` (P1-G03): three-tone mixtures at both
+  frequency signs fully tracked (10 seeds each), resolvable close tones
+  (100/130 Hz) producing two distinct tracks, a half-window burst detected once
+  (NEW/STALE/LOST, one detected window, no false local-median tracks), faster
+  drift (10 bins/window) retaining a single track identity, an extended
+  CW recall/false-track sweep (complex-input SNR −7.45 to 9.03 dB; only the
+  9.03 dB row is a mandatory 20/20 with zero false tracks), and a DC-area
+  suspect mask that labels the overlapping candidate (`DC area`) while the
+  unmasked 200 Hz candidate stays clean.
+- `ChannelExtractorMatrixTest` (P1-G04): decimation factors 16 and 32 alias
+  rejection (max aliased power 1.93e-14, pass power error 3.8e-06), varied
+  block partitions (sizes 1..333) matching whole-block output exactly, and
+  parameter-validation rejections. Finite configurations, not a bound for
+  every supported parameter combination.
+
+Results: `mvn -pl analysis -am test` — 111 analysis tests, 0 failures, 0 errors,
+0 skipped. Full reactor `mvn verify` — BUILD SUCCESS, exit 0; Inspector 43
+tests, 0 failures. (`mvn -o clean verify` is not runnable in this
+environment: maven-jar-plugin 3.5.1 was not cached and a core exec test
+needs non-clean target state; `mvn verify` covers the same gates here.)
+Gate impact: P1-G03/G04 now cover a broader stated matrix; P1-G05 has
+stronger multi-session, rapid-lifecycle, saturation-accounting and
+epoch-isolation evidence. P1-G01 (Windows), P1-G06/P1-G07 (reference-host
+sustained load) and P1-G08 (real captures/live SDR) remain as previously
+documented. These are synthetic regression results, not qualification
+against real signals.
+
 ## 2026-12-24: concurrency and performance follow-up
 
 See [`qualification/signal-analysis/PHASE1_CONCURRENCY_PERFORMANCE_20261224.md`](qualification/signal-analysis/PHASE1_CONCURRENCY_PERFORMANCE_20261224.md)
