@@ -363,12 +363,12 @@ public final class InspectorReceiverTest {
         private final Thread worker = new Thread(this::run, "inspector-test-iiod");
         private volatile Socket peer, controlPeer;
         private volatile Thread controlWorker;
-        private volatile Throwable failure;
-        private volatile int readsSent;
+        volatile Throwable failure;
+        volatile int readsSent;
         volatile Runnable onFrequencyWrite;
         private final int totalReads;
         private final boolean paced;
-        private volatile long maximumLagNanos;
+        volatile long maximumLagNanos;
 
         IiodServer() throws IOException { this(1, false); }
         IiodServer(int totalReads, boolean paced) throws IOException { this.totalReads = totalReads; this.paced = paced; worker.start(); }

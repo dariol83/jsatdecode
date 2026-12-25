@@ -1,5 +1,34 @@
 # Qualification test record
 
+## 2026-12-25: sustained default-load replay through the real receiver path
+
+`SustainedDefaultLoadTest` (new exec test in the Inspector module) runs 1,024
+paced IIOD reads of 16,384 complex 4 Msps samples through the real
+`InspectorReceiver`, factor-2 software decimator, IQ recorder and production
+`jsatdecode.local-median` scanner session at default settings
+(4096-point FFT) plus four 25 kHz decimation-32 channels, for both CF32 and
+CS16, scanner OFF and ON. Linux x86-64, OpenJDK 25.0.5.1, shared host.
+
+- OFF/ON recordings were byte-identical for both formats at 8,388,608 effective
+  2 Msps complex samples each; recorder and source failure counters clean;
+  source pool drained with zero outstanding leases, exhaustions and invalid
+  releases; all accepted analysis blocks processed before close.
+- Exact drop accounting held: offers 4,096 = accepted + dropped in every ON
+  run. Measured analysis drops: CF32 ON 3,306 accepted 790 (cold first run);
+  CS16 ON 26 accepted 4,070 (warm). OFF-run producer lag was 44–311 ms, so the
+  simulated producer itself lagged on this shared host; these are not
+  controlled reference-host numbers.
+- Gate impact: this strengthens P1-G06's synthetic evidence (byte-exact
+  recorder preservation under sustained scanner + four-channel load with exact
+  drop accounting through the unchanged receiver path). It does **not**
+  close P1-G06/P1-G07: the sustained drop counts at default settings on this
+  host confirm the channel-extraction hotspot finding, and a zero-drop or
+  bounded-drop claim still requires a defined reference computer and a
+  physical SDR workload (P1-G08).
+
+Full reactor `mvn verify`: BUILD SUCCESS, exit 0 (analysis 111 tests,
+Inspector 43 JUnit tests plus all exec mains including the new 36-check run).
+
 ## 2026-12-25: broader Phase 1 stress and synthetic matrices
 
 Three new deterministic test classes extend the Phase 1 evidence without

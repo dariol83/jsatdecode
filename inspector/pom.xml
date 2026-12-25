@@ -104,6 +104,10 @@
                         <configuration><mainClass>eu.dariolucia.jsatdecode.inspector.IqRecorderTest</mainClass><classpathScope>test</classpathScope><skip>${skipTests}</skip></configuration>
                     </execution>
                     <execution>
+                        <id>inspector-sustained-default-load-tests</id><phase>test</phase><goals><goal>java</goal></goals>
+                        <configuration><mainClass>eu.dariolucia.jsatdecode.inspector.SustainedDefaultLoadTest</mainClass><classpathScope>test</classpathScope><skip>${skipTests}</skip></configuration>
+                    </execution>
+                    <execution>
                         <id>inspector-drop-sample-tests</id><phase>test</phase><goals><goal>java</goal></goals>
                         <configuration><mainClass>eu.dariolucia.jsatdecode.inspector.InspectorDropSampleTest</mainClass><classpathScope>test</classpathScope><skip>${skipTests}</skip></configuration>
                     </execution>
