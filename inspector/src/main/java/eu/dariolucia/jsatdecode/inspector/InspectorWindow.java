@@ -85,7 +85,14 @@ final class InspectorWindow extends JFrame {
     private final JButton resetChannel = new JButton("Reset selected channel");
     private final JButton retuneChannel = new JButton("Change channel...");
     private final JButton exportChannel = new JButton("Export selected channel...");
-    private final JLabel channelStatus = new JLabel("No channels");
+    private final JLabel channelTitle = new JLabel("No channels");
+    private final JLabel channelOffset = new JLabel(" ");
+    private final JLabel channelPassband = new JLabel(" ");
+    private final JLabel channelRate = new JLabel(" ");
+    private final JLabel channelPower = new JLabel(" ");
+    private final JLabel channelState = new JLabel(" ");
+    private final JPanel channelInfo = new JPanel(new GridLayout(0, 1, 0, 0));
+    private JScrollPane discoveryTablePane;
     private boolean channelActive;
     private long activeChannelId = -1;
     private SignalScannerFactory.ChannelStatus activeChannel;
@@ -177,7 +184,16 @@ final class InspectorWindow extends JFrame {
         channelSpectrum = new SpectrumPanel("Selected channel (relative dB/bin)",
                 new SpectrumSettings(1024, WindowFunction.HANN, 4, 4, 1, -160, 20, 4096, Double.NaN), value -> { });
         channelSpectrum.setPreferredSize(new Dimension(275, 190));
+        // Keep the channel plot visible at any window width: the panel keeps a
+        // minimum width and scrolls horizontally when the sidebar is narrow.
+        channelSpectrum.setMinimumSize(new Dimension(240, 190));
         channelSpectrum.setToolTipText("Relative to the selected channel centre; levels are not calibrated dBm.");
+        channelInfo.add(channelTitle);
+        channelInfo.add(channelOffset);
+        channelInfo.add(channelPassband);
+        channelInfo.add(channelRate);
+        channelInfo.add(channelPower);
+        channelInfo.add(channelState);
         ToolTipManager.sharedInstance().registerComponent(spectrum);
         fftChanges = new Timer(180, event -> applyFftChanges());
         fftChanges.setRepeats(false);
@@ -449,6 +465,8 @@ final class InspectorWindow extends JFrame {
         discovery.setText(busy ? "Working..." : active ? "Stop scanner" : "Start scanner");
         discoveryStatus.setText(message);
         discoveryStatus.setToolTipText(message);
+        // The candidate table is only meaningful while the scanner is enabled.
+        if (discoveryTablePane != null) discoveryTablePane.setVisible(active);
         if (!active && !busy) {
             discoveryModel.setCandidates(List.of());
             discoveryCandidates = List.of();
@@ -497,8 +515,8 @@ final class InspectorWindow extends JFrame {
     void setChannelBusy(boolean busy, String message) {
         requireEdt();
         channelBusy = busy;
-        channelStatus.setText(message);
-        channelStatus.setToolTipText(message);
+        channelState.setText(message);
+        channelState.setToolTipText(message);
         updateEnabled();
     }
 
@@ -509,16 +527,24 @@ final class InspectorWindow extends JFrame {
         activeChannel = channelActive ? channels.getFirst() : null;
         activeChannelId = activeChannel == null ? -1 : activeChannel.id();
         if (activeChannel == null) {
-            channelStatus.setText("No channels");
+            channelTitle.setText("No channels");
+            channelOffset.setText(" ");
+            channelPassband.setText(" ");
+            channelRate.setText(" ");
+            channelPower.setText(" ");
+            channelState.setText(" ");
             channelSpectrum.apply(null);
         } else {
             var c = activeChannel;
-            String text = "Channel #" + c.id() + ": " + c.request().offsetHz() + " Hz, passband "
-                    + c.request().bandwidthHz() + " Hz, " + c.sampleRate() + " sps, power " + c.latestMeanPower()
-                    + ", gen " + c.generation() + ", occupied " + c.occupiedWindows() + "/" + c.observedWindows()
-                    + (c.candidateId() == 0 ? " (manual)" : " (candidate " + c.candidateId() + ")");
-            channelStatus.setText(text);
-            channelStatus.setToolTipText("Relative power is uncalibrated. Sampled occupancy is the fraction of reliable "
+            channelTitle.setText("Channel #" + c.id()
+                    + (c.candidateId() == 0 ? " (manual)" : " (candidate " + c.candidateId() + ")"));
+            channelOffset.setText("Offset: " + c.request().offsetHz() + " Hz from input centre");
+            channelPassband.setText("Passband: " + c.request().bandwidthHz() + " Hz");
+            channelRate.setText("Channel rate: " + c.sampleRate() + " sps");
+            channelPower.setText("Relative power: " + c.latestMeanPower());
+            channelState.setText("Generation " + c.generation() + " | occupied " + c.occupiedWindows()
+                    + "/" + c.observedWindows() + " sampled windows");
+            channelTitle.setToolTipText("Relative power is uncalibrated. Sampled occupancy is the fraction of reliable "
                     + "scanner windows with a detection overlapping the channel; it is not continuous-time duty cycle.");
         }
         updateEnabled();
@@ -625,8 +651,9 @@ final class InspectorWindow extends JFrame {
                 + "Observed fraction counts sampled FFT windows, not continuous-time duty cycle. "
                 + "Local-median ratios are relative detector measurements, not calibrated SNR. "
                 + "Possible symmetry and parent links are geometric only; they do not establish related transmitters.");
-        JScrollPane table = new JScrollPane(discoveryTable);
-        table.setPreferredSize(new Dimension(275, 130));
+        discoveryTablePane = new JScrollPane(discoveryTable);
+        discoveryTablePane.setPreferredSize(new Dimension(275, 130));
+        JScrollPane table = discoveryTablePane;
         JPanel sensitivityRow = new JPanel(new FlowLayout(FlowLayout.LEFT, 6, 0));
         JLabel sensitivityLabel = new JLabel("Sensitivity (dB above noise)");
         sensitivityLabel.setLabelFor(sensitivity);
@@ -640,10 +667,10 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 5, openChannel);
         fullRow(panel, 6, closeChannel);
         fullRow(panel, 7, resetChannel);
-        fullRow(panel, 8, channelStatus);
+        fullRow(panel, 8, channelInfo);
         fullRow(panel, 9, exportChannel);
         fullRow(panel, 10, channelDrops);
-        fullRow(panel, 11, channelSpectrum);
+        fullRow(panel, 11, new JScrollPane(channelSpectrum));
         fullRow(panel, 12, discoverySettings);
         gaussianNoiseAssumed.setToolTipText("Opt in only for locally flat Gaussian noise with uncontaminated references. "
                 + "The estimate covers threshold bins only and can be biased by detection and correlated bins.");

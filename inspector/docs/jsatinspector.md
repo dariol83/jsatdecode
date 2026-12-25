@@ -64,7 +64,8 @@ use the same effective sample rate.
 
 ## Signal discovery and channels
 
-Signal discovery is off at startup. Connect a source and use **Start scanner**
+Signal discovery is off at startup; the candidate table is hidden while the
+scanner is off. Connect a source and use **Start scanner**
 in the sidebar to view spectral candidates and, optionally, their overlays.
 Offsets are relative to the effective input centre in Hz. A candidate is a
 thresholded energy region, not a verified transmitter or modulation. Its
@@ -106,12 +107,14 @@ Select candidate rows (or leave the table empty for a manual channel) with
 offset and full usable passband (include the sidebands of interest), and opens
 the selected row. The UI manages a single channel: opening a new one replaces
 the current one. The provider checks its filter and frequency-span constraints
-and reports rejected requests. The channel line shows offset, passband, rate,
-relative power, continuity generation and sampled occupancy — not evidence of
-signal identity or continuous source reception. **Change channel...** modifies
-the open channel's offset and passband in one dialog. The extracted spectrum
-appears in the sidebar, relative to the channel centre; its dB values are
-uncalibrated. It waits for a complete window of non-transient samples. Opening a channel (manual offset or a selected
+and reports rejected requests. The channel details are shown on separate rows (identity, offset, passband,
+channel rate, relative power, continuity generation and sampled occupancy) —
+not evidence of signal identity or continuous source reception.
+**Change channel...** modifies the open channel's offset and passband in one
+dialog. The extracted spectrum appears in the sidebar, relative to the
+channel centre; its dB values are uncalibrated. It waits for a complete window
+of non-transient samples. The channel plot keeps a minimum width and scrolls
+horizontally, so it stays visible at any window width. Opening a channel (manual offset or a selected
 candidate row) pauses the scanner — the **Start scanner** toggle is disabled
 while a channel is active — and closing the last open channel resumes it if
 it was running. Channels opened from the UI are never dropped automatically,

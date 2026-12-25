@@ -137,6 +137,7 @@ public final class InspectorWindowDesktopTest {
                 button(window, "Start scanner").doClick();
                 check(actions.scannerStarts == 1, "Scanner start action missing");
                 window.setDiscovery(true, false, "Scanner ready");
+                check(discoveryTablePane(window).isVisible(), "Candidate table not visible while scanning");
                 check(!button(window, "Scanner settings...").isEnabled(), "Scanner settings enabled during scanning");
                 var firstCandidate = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Candidate(1, "NEW", -10, -10, 5, 1, false, "LOCAL_MEDIAN", 0, -12.5, -7.5);
                 var secondCandidate = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.Candidate(2, "TRACKED", 10, 10, 5, 1, false, "LOCAL_MEDIAN", 0, 7.5, 12.5);
@@ -158,6 +159,7 @@ public final class InspectorWindowDesktopTest {
                 button(window, "Stop scanner").doClick();
                 check(actions.scannerStops == 1, "Scanner stop action missing");
                 window.setDiscovery(false, false, "Scanner off");
+                check(!discoveryTablePane(window).isVisible(), "Candidate table visible while scanner disabled");
                 JSpinner sensitivity = labeled(window, "Sensitivity (dB above noise)", JSpinner.class);
                 sensitivity.setValue(30.0);
                 check(actions.scannerSettings != null && actions.scannerSettings.thresholdDb() == 30.0,
@@ -166,6 +168,14 @@ public final class InspectorWindowDesktopTest {
                 var channelRequest = new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest(1000, 600, 4, 127, 128);
                 window.displayChannels(List.of(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelStatus(11, channelRequest, 2000, 128, 128, 0, 0.25)));
                 check(!button(window, "Scanner settings...").isEnabled(), "Scanner settings enabled with an active channel");
+                eu.dariolucia.jsatdecode.ui.swing.SpectrumPanel channelPlot = descendants(window).stream()
+                        .filter(eu.dariolucia.jsatdecode.ui.swing.SpectrumPanel.class::isInstance)
+                        .map(eu.dariolucia.jsatdecode.ui.swing.SpectrumPanel.class::cast)
+                        .filter(panel -> ((javax.swing.border.TitledBorder) panel.getBorder()).getTitle().startsWith("Selected channel"))
+                        .findFirst().orElseThrow();
+                check(channelPlot.getMinimumSize().width > 0, "Channel plot has no minimum width");
+                check(SwingUtilities.getAncestorOfClass(JScrollPane.class, channelPlot) != null,
+                        "Channel plot is not in a scroll pane and can be squeezed to zero width");
                 check(!sensitivity.isEnabled(), "Sensitivity spinner enabled with an active channel");
                 check(window.selectedChannelId() == 11, "Active channel ID did not reach the spectrum preview");
                 double[] channelPower = new double[1024];
@@ -374,6 +384,11 @@ public final class InspectorWindowDesktopTest {
         try { button(window, "Open channel...").doClick(); }
         finally { timer.stop(); }
         if (failure.get() != null) throw new AssertionError("Channel open dialog failed", failure.get());
+    }
+
+    private static JScrollPane discoveryTablePane(Container root) {
+        return descendants(root).stream().filter(JScrollPane.class::isInstance).map(JScrollPane.class::cast)
+                .filter(pane -> pane.getViewport().getView() instanceof JTable).findFirst().orElseThrow();
     }
 
     private static AbstractButton button(Container root, String text) {
