@@ -26,19 +26,21 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                 h.add(new Hypothesis("CW","CANDIDATE","Strong peak with nearly constant amplitude and phase increment; narrow FM or other signals remain possible"));
             } else if(cv<.30) {
                 boolean frequencyLevels=separatedFrequencyPeaks(evidence);
-                if(frequencyLevels)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","CANDIDATE",
-                        "Separated instantaneous-frequency concentrations; phase modulation, interference and other alternatives remain possible"));
+                boolean slowlyVaryingPhase=!frequencyLevels && coherence>.99 && hasPhaseSpread(evidence);
+                if(frequencyLevels || slowlyVaryingPhase)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","CANDIDATE",
+                        frequencyLevels ? "Separated instantaneous-frequency concentrations; phase modulation, interference and other alternatives remain possible"
+                                : "Highly coherent successive phase increments; slow phase transitions, oversampled PSK, interference and other alternatives remain possible"));
                 if(frequencyLevels) addLevelAlternatives(evidence,h);
                 boolean second=strongLine(evidence,p2,2), fourth=strongLine(evidence,p4,4), eighth=strongLine(evidence,p8,8);
                 if(second)h.add(new Hypothesis("BPSK","CANDIDATE","Second-power spectral line; CW, FSK, interference and other alternatives remain possible"));
                 if(fourth)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE","Fourth-power spectral line; timing and phase recovery are unavailable"));
-                boolean ambiguousLines=!frequencyLevels && second && fourth && eighth;
+                boolean ambiguousLines=!frequencyLevels && !slowlyVaryingPhase && second && fourth && eighth;
                 if(ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE",
                         "Multiple power-line orders are compatible with continuous-phase signals as well as PSK"));
                 if(eighth)h.add(new Hypothesis("8PSK","ALTERNATIVE","Eighth-power spectral line may also arise from lower-order PSK or interference"));
                 if(p2==null || p4==null || p8==null || !(second || fourth || eighth))
                     h.add(new Hypothesis("PSK family","ALTERNATIVE", "A missing or weak power line is not evidence against PSK"));
-                if(!frequencyLevels && !ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
+                if(!frequencyLevels && !slowlyVaryingPhase && !ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
                 if(value(evidence,"symmetric_pair.spacing")!=null)h.add(new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE","A tentative symmetric pair is compatible but is not evidence of a shared transmitter by itself"));
             } else {
                 h.add(new Hypothesis("ASK/OOK, QAM, AM or fading","CANDIDATE","Amplitude variation is compatible with several families and with noise or interference"));
@@ -66,6 +68,15 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
         }
         private boolean separatedFrequencyPeaks(List<Result> evidence) {
             return frequencyPeakCount(evidence)>=2;
+        }
+        private boolean hasPhaseSpread(List<Result> evidence) {
+            double sum=0,outside=0;
+            for(int i=0;i<64;i++) {
+                Double v=value(evidence,"frequency_deviation.bin."+String.format(java.util.Locale.ROOT,"%02d",i));
+                if(v==null || v<0 || v>1)return false;
+                sum+=v;if(i<31 || i>32)outside+=v;
+            }
+            return Math.abs(sum-1)<=1e-6 && outside>=.05;
         }
         private void addLevelAlternatives(List<Result> evidence,List<Hypothesis> hypotheses) {
             int levels=frequencyPeakCount(evidence);

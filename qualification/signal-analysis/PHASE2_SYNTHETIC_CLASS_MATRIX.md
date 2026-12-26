@@ -42,3 +42,34 @@ ordered hypotheses and whether a broad FSK/FM/PM family is present in the top
 three. Do not equate frequency-histogram peaks or these broad alternatives with
 validated MSK/GMSK classification. These two fixtures do not qualify the
 complete CPM family or establish a detection rate.
+
+## Independent continuous-phase check (preregistered)
+
+Ten additional rectangular-frequency MSK fixtures (seeds 25000–25009) and ten
+Gaussian-smoothed binary CPM fixtures (seeds 25100–25109) use the same sample
+rate, symbol rate, carrier offset, noise level and BT defined above. Record
+first-ranked and top-three broad FSK/CPM/FM/PM matches separately for each
+family and retain all unvalidated alternatives. These seeds were not used for
+the recent phase-coherence ordering change. This limited high-SNR check does
+not qualify low-SNR behavior, CPM variants, interference or exact order.
+
+## Highly oversampled PSK diagnostic (preregistered)
+
+Ten BPSK and ten QPSK cases use seeds 26000–26009 and 26100–26109 respectively,
+8192 samples at 8192 samples/s, 128 samples/symbol, 73 Hz frequency offset,
+independent Gaussian component noise standard deviation 0.01, and rectangular
+pulses. Record whether the correct broad PSK family is ranked first or within
+the first three, and whether the continuous-phase broad family ranks first.
+These are held-out seeds for the recent high-coherence heuristic, but only one
+oversampling ratio and pulse shape; they are not complete classification
+qualification.
+
+## Phase-spread follow-up (preregistered)
+
+After adding the phase-spread guard in response to the oversampled PSK results,
+repeat ten MSK and ten Gaussian-smoothed CPM cases using seeds 27000–27009 and
+27100–27109, and ten BPSK and ten QPSK cases with 128 samples/symbol using
+seeds 28000–28009 and 28100–28109. All other generator parameters remain as
+above. Report broad-family top-one and top-three counts and PSK/CPM ambiguity.
+These seeds are new but use the same generator and operating conditions; this
+is not an independent waveform-shaping or SNR qualification.

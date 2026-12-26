@@ -34,6 +34,7 @@ class ContinuousPhaseDiagnosticTest {
             var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(evidence);
             assertTrue(result.hypotheses().stream().noneMatch(h->h.status().equals("VALIDATED")));
             assertTrue(result.hypotheses().stream().limit(3).anyMatch(h->h.family().contains("FSK/CPFSK")),result.toString());
+            assertTrue(result.hypotheses().getFirst().family().contains("FSK/CPFSK"),result.toString());
             System.out.println((variant==0?"MSK":"Gaussian-smoothed CPM")+" hypotheses: "+result.hypotheses());
         }
     }

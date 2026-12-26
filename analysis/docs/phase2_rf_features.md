@@ -135,7 +135,10 @@ Current providers, their scope and limitations:
   evidence is retained as a coarse alternative alongside an explicit unknown or
   overlap outcome. Two or four separated phase-increment histogram peaks may
   additionally yield a tentative 2-FSK/two-level-FM or 4-FSK/four-level-FM
-  alternative; these are not recovered symbol clusters or a modulation proof.
+  alternative. Highly coherent successive phase increments with measured
+  frequency spread can place the broad FSK/CPM/FM/PM family first, but
+  oversampled PSK and interference also fit; these are not recovered symbol
+  clusters or modulation proof.
   Missing evidence yields inconclusive. Line strengths are
   correlated and the alternatives are not calibrated or qualified classifications.
 

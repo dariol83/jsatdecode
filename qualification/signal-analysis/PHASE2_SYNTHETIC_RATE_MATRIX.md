@@ -57,3 +57,15 @@ must remain inside the search range and explicitly unvalidated. This is a
 separate diagnostic set from the 16 windows used to adjust the local-floor
 threshold. The count estimates behavior only for this generator and is not a
 universal false-alarm guarantee or a complete P2-G03 gate.
+
+## Streaming extractor partition diagnostic (preregistered)
+
+Generate one deterministic rectangular BPSK signal at 512 symbols/s, 16384 input
+samples/s, centred 2000 Hz from the source centre, with Gaussian component
+noise standard deviation 0.01 (seed 35021). Pass 18432 input samples through
+identical 2:1, 1500 Hz cutoff, 127-tap channel extractors, once as one block
+and once in a repeating sequence of 37, 7, 333 and 64 sample blocks. Compare
+the final 8192 decimated IQ samples and the resulting rate evidence exactly,
+and check an observed candidate near 512 Hz. This tests deterministic streaming
+extractor partitioning for one signal and a fixed final window; it does not
+qualify asynchronous queueing or timing across dropped blocks.

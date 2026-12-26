@@ -303,3 +303,48 @@ rate false-candidate behavior, the broad classifier and independent class/SNR
 matrix, cross-window temporal handling and configurable scheduling. Real
 captures with independently established rates and signal types and live SDR
 performance checks remain necessary for P2-G05 and P2-G06.
+
+A further preregistered streaming diagnostic sends a generated 512-symbol/s
+BPSK signal through the actual translating FIR and 2:1 decimator in one block
+and in varied block sizes. The final 8192 output IQ samples and derived rate
+results match exactly, and an observed candidate is within 1% of the known
+rate. This is one deterministic fixed-window partition test; asynchronous queue
+drops, gap/reacquisition and broader rates and filters remain to be qualified.
+
+A subsequent exploratory change places the broad FSK/CPM/FM/PM family first
+when successive phase increments are highly coherent and no separate frequency
+levels have been established. On the same two continuous-phase fixtures, this
+moves the broad family from rank three to rank one; BPSK remains an alternative.
+Oversampled PSK, interference and other waveforms can also satisfy this heuristic.
+The existing class-matrix and fusion regressions passed after the change, but
+the threshold was chosen using these fixtures and is not independently
+qualified. The full reactor was run before this last ranking change.
+
+## Further continuous-phase and streaming diagnostics
+
+A highly coherent phase-change ordering initially ranked the broad CPM family
+first for all 20 oversampled PSK development cases. A subsequent guard requires
+at least 5% of the normalized phase-increment histogram outside its two central
+bins; the rule remains a heuristic, not a physical identification. On the
+same 20 development PSK cases it restored the matching PSK family to rank one,
+while retaining the broad CPM family at rank one on the 20 previously generated
+MSK/gaussian-smoothed-CPM cases. The preregistered follow-up seeds in
+`PHASE2_SYNTHETIC_CLASS_MATRIX.md` then gave 10/10 broad-family top-one and
+top-three matches for each CPM group and 10/10 matching-family top-one and
+top-three for each oversampled PSK group, with no CPM-first result for those
+PSK cases. These held-out seeds use the same generators and high-SNR conditions;
+they do not qualify other pulse shaping, SNR, carrier drift or interference.
+The classifier remains preliminary and P2-G04 remains open.
+
+A streaming partition test separately exercises the translating FIR and
+2:1 decimator using one 512-symbol/s BPSK fixture. Its fixed final IQ window
+and rate evidence agree exactly between one input block and varied input blocks.
+This does not qualify asynchronous queue gaps or other signal/decimation cases.
+The 64-window independent Gaussian noise study returned unvalidated candidates
+in 6 windows; all six were spectral, none autocorrelation. No threshold was
+retuned on that study. The small test is not a universal false-alarm guarantee.
+
+The final analysis regression after the phase-spread change and follow-up
+fixtures was `mvn -o -pl analysis -am verify`; 160 analysis JUnit tests passed
+without failures, errors or skips. The full reactor passed before this final
+ordering change; the whole reactor and live hardware were not rerun afterward.
