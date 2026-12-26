@@ -114,7 +114,9 @@ not evidence of signal identity or continuous source reception.
 interval in one dialog. The open dialog offers the same rate-search fields: zero
 selects the automatic limit, while explicit bounds must fit the channel passband
 and output Nyquist. Changing the interval invalidates prior RF evidence; these
-settings are currently session-only. The extracted spectrum appears in the sidebar, relative to the
+settings are currently session-only. A per-provider deadline (50–5000 ms,
+default 750 ms) can also be set in both dialogs; a provider which times out
+is disabled for the analysis session. The extracted spectrum appears in the sidebar, relative to the
 channel centre; its dB values are uncalibrated. Its horizontal span is the requested
 full passband, while the actual FFT-bin resolution still depends on the channel
 sample rate. It waits for a complete window of non-transient samples. The channel plot keeps a minimum width and scrolls

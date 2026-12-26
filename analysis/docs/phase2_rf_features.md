@@ -10,8 +10,14 @@ The channel open/change dialogs accept minimum and maximum rate-search values
 in Hz; zero means automatic at that end. Explicit maxima must not exceed the
 lesser of the channel passband and output Nyquist frequency. These settings are
 for the active Inspector session and are not yet saved across application
-restarts. An unsupported provider rejects explicit limits rather than silently
-ignoring them.
+restarts. The same dialogs expose a per-provider deadline from 50 to 5000 ms
+(default 750 ms). A scanner which does not support a non-default deadline or
+explicit rate limits rejects them rather than silently ignoring them. The deadline
+is session-only and applies to each provider call, not the whole window. A
+change takes effect on the next analysed window; a call already in progress
+retains its previous deadline and can still disable its provider on timeout.
+The standard scanner applies deadline and rate bounds atomically when they are
+submitted together.
 
 The standard scanner can publish experimental RF evidence for the selected
 channel. Its acquisition worker copies at most the latest 8,192 channel samples
@@ -19,11 +25,12 @@ into an owned, bounded snapshot every 0.5 input seconds. A separate coalescing
 worker retains at most one waiting snapshot; an older pending window may be
 replaced. The acquisition callback never waits for a feature provider. Input
 sample index, source-derived timestamp, output rate, FIR delay, transient count,
-channel ID, generation, rate-search bounds and configuration revision accompany
+channel ID, generation, rate-search bounds, provider deadline and configuration revision accompany
 the observations. Results are rejected if the channel ID, generation or search
 configuration is no longer current. This is sampled observation,
 not continuous monitoring. Providers run in individual daemon executors with a
-750 ms per-call budget, including an optional single acyclic fusion pass; a provider that fails or times out is disabled for that
+configurable per-call budget (default 750 ms), including an optional single
+acyclic fusion pass; a provider that fails or times out is disabled for that
 session and reported as unavailable. Java cannot forcibly stop uncooperative
 provider code, so installed providers must be trusted and responsive. Reset runs
 on the provider's own executor when the channel or generation changes.

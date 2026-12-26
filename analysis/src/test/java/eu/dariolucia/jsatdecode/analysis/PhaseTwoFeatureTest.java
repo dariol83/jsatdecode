@@ -329,9 +329,26 @@ class PhaseTwoFeatureTest {
             assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
             assertEquals(limits,session.latestFeatures().rateSearch());
             assertEquals(1,session.latestFeatures().configurationRevision());
+            var budget=new SignalFeatureFactory.ProviderBudget(1200);
+            assertTrue(session.supportsProviderBudget());session.configureProviderBudget(budget);
+            assertNull(session.latestFeatures(),"old-budget features must not be published");
+            assertTrue(session.offer(new ComplexSampleBlock(iq,size,2L*size,1_000_000_000L,rate)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
+            assertEquals(budget,session.latestFeatures().providerBudget());
+            assertEquals(2,session.latestFeatures().configurationRevision());
+            var combinedSearch=new SignalFeatureFactory.RateSearch(110,300);
+            var combinedBudget=new SignalFeatureFactory.ProviderBudget(1300);
+            assertTrue(session.supportsAtomicFeatureConfiguration());
+            session.configureFeatureSettings(combinedSearch,combinedBudget);
+            assertNull(session.latestFeatures(),"old combined settings must not be published");
+            assertTrue(session.offer(new ComplexSampleBlock(iq,size,3L*size,1_500_000_000L,rate)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
+            assertEquals(3,session.latestFeatures().configurationRevision());
+            assertEquals(combinedSearch,session.latestFeatures().rateSearch());
+            assertEquals(combinedBudget,session.latestFeatures().providerBudget());
             assertTrue(session.reconfigureChannel(id,new SignalScannerFactory.ChannelRequest(-1000,600,4,127,2048)));
             assertNull(session.latestFeatures(),"old-generation features must not be published");
-            assertTrue(session.offer(new ComplexSampleBlock(iq,size,2L*size,1_000_000_000L,rate)));
+            assertTrue(session.offer(new ComplexSampleBlock(iq,size,4L*size,2_000_000_000L,rate)));
             assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
             assertNull(session.failure());assertTrue(session.latestFeatures().generation()>before.generation());
         }

@@ -251,18 +251,23 @@ class DiscoveryLifecycleDesktopTest {
                 assertTrue(observedFeatures.get().results().stream().anyMatch(r -> r.providerId().equals("jsatdecode.rf.quality")));
                 assertTrue(session.channels().getFirst().retainedSamples() > 0, "channel baseband empty");
                 var search = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(100, 3000);
+                var budget = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget(1200);
                 long oldGeneration = session.channels().getFirst().generation();
-                SwingUtilities.invokeAndWait(() -> actions.reconfigureChannel(manualId, 1000, 6000, search));
+                SwingUtilities.invokeAndWait(() -> actions.reconfigureChannel(manualId, 1000, 6000, search, budget));
                 management.submit(() -> {}).get(15, TimeUnit.SECONDS);
                 assertTrue(session.channels().getFirst().generation() > oldGeneration);
+                var configuredEvidence = new AtomicReference<eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot>();
                 assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
                     while (session.failure() == null) {
                         var snapshot = session.latestFeatures();
-                        if (snapshot != null && snapshot.rateSearch().equals(search)) break;
+                        if (snapshot != null && snapshot.rateSearch().equals(search) && snapshot.providerBudget().equals(budget)) {
+                            configuredEvidence.set(snapshot);break;
+                        }
                         Thread.sleep(5);
                     }
                 });
-                assertEquals(search, session.latestFeatures().rateSearch());
+                assertNull(session.failure());assertNotNull(configuredEvidence.get());
+                assertEquals(search,configuredEvidence.get().rateSearch());assertEquals(budget,configuredEvidence.get().providerBudget());
                 long acceptedGeneration = session.channels().getFirst().generation();
                 var invalidSearch = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(0, 10000);
                 SwingUtilities.invokeAndWait(() -> actions.reconfigureChannel(manualId, 1000, 6000, invalidSearch));

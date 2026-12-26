@@ -86,6 +86,23 @@ class FeatureAnalysisTest {
         }
     }
 
+    @Test void configuredDeadlineIsAppliedAndRecorded() {
+        var slow=factory("a.slow",in->{try { Thread.sleep(10000); } catch(InterruptedException e){Thread.currentThread().interrupt();} return ok("a.slow");});
+        var good=factory("b.good",in->ok("b.good"));
+        var base=input(0,0);
+        var configured=new SignalFeatureFactory.Input(base.channelId(),base.channel(),base.samples(),base.rateSearch(),7,new SignalFeatureFactory.ProviderBudget(50));
+        try(var engine=new FeatureAnalysis(List.of(slow,good))) {
+            engine.offer(configured);
+            assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(engine.latest()==null)Thread.sleep(5);});
+            var snapshot=engine.latest();
+            assertEquals(50,snapshot.providerBudget().milliseconds());assertEquals(7,snapshot.configurationRevision());
+            assertTrue(snapshot.results().stream().anyMatch(r->r.providerId().equals("a.slow") && r.explanation().contains("50 ms")));
+            assertTrue(snapshot.results().stream().anyMatch(r->r.providerId().equals("b.good") && r.status().equals("OBSERVED")));
+        }
+        assertThrows(IllegalArgumentException.class,()->new SignalFeatureFactory.ProviderBudget(49));
+        assertThrows(IllegalArgumentException.class,()->new SignalFeatureFactory.ProviderBudget(5001));
+    }
+
     @Test void slowProviderCannotBlockOffersAndPendingWindowsCoalesce() throws Exception {
         var entered=new CountDownLatch(1);var release=new CountDownLatch(1);var calls=new AtomicInteger();
         var slow=factory("slow",in->{if(calls.getAndIncrement()==0){entered.countDown();try { if(!release.await(5,TimeUnit.SECONDS))throw new IllegalStateException("timeout"); }

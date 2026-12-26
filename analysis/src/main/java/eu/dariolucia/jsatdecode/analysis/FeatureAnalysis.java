@@ -11,7 +11,6 @@ import java.util.concurrent.locks.LockSupport;
 
 /** Coalescing one-slot worker; the ingress worker never waits for feature code. */
 final class FeatureAnalysis implements AutoCloseable {
-    private static final long PROVIDER_BUDGET_MS = 750;
     private final AtomicReference<SignalFeatureFactory.Input> pending = new AtomicReference<>();
     private final AtomicReference<SignalFeatureFactory.Snapshot> latest = new AtomicReference<>();
     private final Thread worker;
@@ -60,6 +59,7 @@ final class FeatureAnalysis implements AutoCloseable {
                     for (var p : providers) p.resetNeeded = true;
                     lastId=input.channelId(); lastGeneration=input.samples().generation(); lastConfigurationRevision=input.configurationRevision();
                 }
+                long providerBudgetMs=input.providerBudget().milliseconds();
                 var results = new ArrayList<>(issues);
                 for (var p : providers) {
                     if (closed) break;
@@ -75,14 +75,14 @@ final class FeatureAnalysis implements AutoCloseable {
                         return p.analyser.analyse(input);
                     });
                     try {
-                        var result = java.util.Objects.requireNonNull(future.get(PROVIDER_BUDGET_MS, java.util.concurrent.TimeUnit.MILLISECONDS), "Null feature result");
+                        var result = java.util.Objects.requireNonNull(future.get(providerBudgetMs, java.util.concurrent.TimeUnit.MILLISECONDS), "Null feature result");
                         if (!p.descriptor.id().equals(result.providerId())) throw new IllegalStateException("Mismatched provider ID");
                         results.add(new SignalFeatureFactory.Result(result.providerId(), p.descriptor.version(), result.status(),
                                 result.explanation(), result.measurements(), result.hypotheses()));
                     } catch (InterruptedException e) {
                         future.cancel(true); Thread.currentThread().interrupt(); break;
                     } catch (java.util.concurrent.TimeoutException e) {
-                        future.cancel(true); p.disabled=true; p.failure="Provider exceeded " + PROVIDER_BUDGET_MS + " ms budget";
+                        future.cancel(true); p.disabled=true; p.failure="Provider exceeded " + providerBudgetMs + " ms budget";
                         p.executor.shutdownNow(); results.add(issue(p.descriptor.id(), p.failure));
                     } catch (java.util.concurrent.ExecutionException | RuntimeException e) {
                         p.disabled=true; p.failure=e.toString(); results.add(issue(p.descriptor.id(), p.failure));
@@ -94,7 +94,7 @@ final class FeatureAnalysis implements AutoCloseable {
                     if (closed || p.disabled || !(p.analyser instanceof SignalFeatureFactory.FusionAnalyser fusion)) continue;
                     var future = p.executor.submit(() -> fusion.combine(primary));
                     try {
-                        var result = future.get(PROVIDER_BUDGET_MS, java.util.concurrent.TimeUnit.MILLISECONDS);
+                        var result = future.get(providerBudgetMs, java.util.concurrent.TimeUnit.MILLISECONDS);
                         if (result != null) {
                             if (!p.descriptor.id().equals(result.providerId())) throw new IllegalStateException("Mismatched provider ID");
                             results.add(new SignalFeatureFactory.Result(result.providerId(), p.descriptor.version(), result.status(),
@@ -102,7 +102,7 @@ final class FeatureAnalysis implements AutoCloseable {
                         }
                     } catch (InterruptedException e) { future.cancel(true); Thread.currentThread().interrupt(); break; }
                     catch (java.util.concurrent.TimeoutException e) {
-                        future.cancel(true); p.disabled=true; p.failure="Fusion exceeded " + PROVIDER_BUDGET_MS + " ms budget";
+                        future.cancel(true); p.disabled=true; p.failure="Fusion exceeded " + providerBudgetMs + " ms budget";
                         p.executor.shutdownNow(); results.add(issue(p.descriptor.id(), p.failure));
                     } catch (java.util.concurrent.ExecutionException | RuntimeException e) {
                         p.disabled=true; p.failure=e.toString(); results.add(issue(p.descriptor.id(), p.failure));
@@ -111,7 +111,7 @@ final class FeatureAnalysis implements AutoCloseable {
                 if (results.size() > 64) results.subList(64, results.size()).clear();
                 if (!closed) latest.set(new SignalFeatureFactory.Snapshot(input.channelId(), input.samples().generation(),
                         input.samples().firstInputIndex(), input.samples().timestampNanos(), input.samples().sampleRate(), input.samples().size(), input.samples().transientSamples(), input.samples().delayInputSamples(),
-                        input.rateSearch(), input.configurationRevision(), results));
+                        input.rateSearch(), input.configurationRevision(), input.providerBudget(), results));
             }
         } finally {
             boolean interrupted = Thread.interrupted();

@@ -227,28 +227,37 @@ public final class JSatInspector {
 
         @Override
         public void openChannels(List<Double> offsets, double bandwidthHz) {
-            openChannelsInternal(List.of(), offsets, bandwidthHz, 0, null);
+            openChannelsInternal(List.of(), offsets, bandwidthHz, 0, null, null);
         }
 
         @Override
         public void openChannels(List<Double> offsets, double bandwidthHz, SignalFeatureFactory.RateSearch search) {
-            openChannelsInternal(List.of(), offsets, bandwidthHz, 0, java.util.Objects.requireNonNull(search));
+            openChannelsInternal(List.of(), offsets, bandwidthHz, 0, java.util.Objects.requireNonNull(search), null);
+        }
+
+        @Override public void openChannels(List<Double> offsets,double bandwidth,SignalFeatureFactory.RateSearch search,SignalFeatureFactory.ProviderBudget budget) {
+            openChannelsInternal(List.of(),offsets,bandwidth,0,java.util.Objects.requireNonNull(search),java.util.Objects.requireNonNull(budget));
         }
 
         @Override
         public void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) {
             if (candidateIds.size() != offsets.size()) throw new IllegalArgumentException("Candidate and offset counts differ");
-            openChannelsInternal(List.copyOf(candidateIds), offsets, bandwidthHz, holdWindows, null);
+            openChannelsInternal(List.copyOf(candidateIds), offsets, bandwidthHz, holdWindows, null, null);
         }
 
         @Override
         public void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows, SignalFeatureFactory.RateSearch search) {
             if (candidateIds.size() != offsets.size()) throw new IllegalArgumentException("Candidate and offset counts differ");
-            openChannelsInternal(List.copyOf(candidateIds), offsets, bandwidthHz, holdWindows, java.util.Objects.requireNonNull(search));
+            openChannelsInternal(List.copyOf(candidateIds), offsets, bandwidthHz, holdWindows, java.util.Objects.requireNonNull(search), null);
+        }
+
+        @Override public void openCandidateChannels(List<Long> ids,List<Double> offsets,double bandwidth,int hold,SignalFeatureFactory.RateSearch search,SignalFeatureFactory.ProviderBudget budget) {
+            if(ids.size()!=offsets.size())throw new IllegalArgumentException("Candidate and offset counts differ");
+            openChannelsInternal(List.copyOf(ids),offsets,bandwidth,hold,java.util.Objects.requireNonNull(search),java.util.Objects.requireNonNull(budget));
         }
 
         private void openChannelsInternal(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows,
-                                          SignalFeatureFactory.RateSearch search) {
+                                          SignalFeatureFactory.RateSearch search, SignalFeatureFactory.ProviderBudget budget) {
             window.setChannelBusy(true, "Opening channels...");
             submit(() -> {
                 int opened = 0;
@@ -263,6 +272,7 @@ public final class JSatInspector {
                     // Validate the new request before closing an existing channel.
                     var selectedRequest = ChannelRequestPlanner.plan(rate, selectedOffset, bandwidthHz);
                     validateRateSearch(active, search, selectedRequest, rate);
+                    validateProviderBudget(active,budget);
                     for (var existing : List.copyOf(active.channels())) active.closeChannel(existing.id());
                     for (int index = 0; index < offsets.size(); index++) {
                         var request = selectedRequest;
@@ -271,7 +281,7 @@ public final class JSatInspector {
                         else active.openCandidateChannel(request, candidateIds.get(index), 0);
                         opened++;
                     }
-                    if (search != null && active.supportsRateSearch()) active.configureRateSearch(search);
+                    configureFeatureSettings(active,search,budget);
                     int count = opened;
                     boolean knownPassband = verified;
                     var channels = active.channels();
@@ -290,6 +300,7 @@ public final class JSatInspector {
                     boolean finalSuspended = suspended;
                     onEdt(() -> {
                         if (search != null) window.setRateSearch(search);
+                        if (budget != null) window.setProviderBudget(budget);
                         if (finalSuspended) window.setDiscovery(false, false, "Scanner paused while a channel is active");
                         window.displayChannels(channels);
                         window.setChannelBusy(false, "Opened " + count + " channel(s); usable passband " + (knownPassband ? "reported" : "unknown"));
@@ -378,6 +389,11 @@ public final class JSatInspector {
 
         @Override
         public void reconfigureChannel(long id, double offsetHz, double bandwidthHz, SignalFeatureFactory.RateSearch search) {
+            reconfigureChannel(id,offsetHz,bandwidthHz,search,null);
+        }
+
+        @Override
+        public void reconfigureChannel(long id, double offsetHz, double bandwidthHz, SignalFeatureFactory.RateSearch search, SignalFeatureFactory.ProviderBudget budget) {
             window.setChannelBusy(true, "Reconfiguring channel...");
             submit(() -> {
                 try {
@@ -388,16 +404,29 @@ public final class JSatInspector {
                     boolean knownPassband = ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offsetHz, bandwidthHz);
                     var request = ChannelRequestPlanner.plan(receiver.sampleRate(), offsetHz, bandwidthHz);
                     validateRateSearch(active, search, request, receiver.sampleRate());
+                    validateProviderBudget(active,budget);
                     if (!active.reconfigureChannel(id, request)) throw new IllegalStateException("Channel no longer exists");
-                    if (search != null && active.supportsRateSearch()) active.configureRateSearch(search);
+                    configureFeatureSettings(active,search,budget);
                     var channels = active.channels();
-                    onEdt(() -> { if (search != null) window.setRateSearch(search); window.displayChannels(channels); window.displayChannelSpectrum(null);
+                    onEdt(() -> { if (search != null) window.setRateSearch(search); if(budget != null)window.setProviderBudget(budget); window.displayChannels(channels); window.displayChannelSpectrum(null);
                         window.setChannelBusy(false, "Channel updated; usable passband " + (knownPassband ? "reported" : "unknown") + "; filter reacquiring"); });
                 } catch (Exception e) {
                     LOG.log(System.Logger.Level.WARNING, "Cannot reconfigure channel", e);
                     onEdt(() -> window.setChannelBusy(false, "Channel error: " + e.getMessage()));
                 }
             });
+        }
+
+        private static void validateProviderBudget(SignalScannerFactory.Session session,SignalFeatureFactory.ProviderBudget budget) {
+            if(budget!=null && !session.supportsProviderBudget() && !budget.equals(SignalFeatureFactory.ProviderBudget.defaults()))
+                throw new IllegalArgumentException("This scanner does not support a configurable provider deadline");
+        }
+        private static void configureFeatureSettings(SignalScannerFactory.Session session,SignalFeatureFactory.RateSearch search,SignalFeatureFactory.ProviderBudget budget) {
+            if(search!=null && budget!=null && session.supportsAtomicFeatureConfiguration())session.configureFeatureSettings(search,budget);
+            else {
+                if(search!=null && session.supportsRateSearch())session.configureRateSearch(search);
+                if(budget!=null && session.supportsProviderBudget())session.configureProviderBudget(budget);
+            }
         }
 
         private static void validateRateSearch(SignalScannerFactory.Session session, SignalFeatureFactory.RateSearch search,

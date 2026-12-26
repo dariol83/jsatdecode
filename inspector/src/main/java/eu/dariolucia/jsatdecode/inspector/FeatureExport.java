@@ -20,6 +20,7 @@ final class FeatureExport {
                 .append(",\n  \"reference_frequency_status\": \"unknown\",\n  \"channel_id\": ").append(snapshot.channelId())
                 .append(",\n  \"generation\": ").append(snapshot.generation())
                 .append(",\n  \"configuration_revision\": ").append(snapshot.configurationRevision())
+                .append(",\n  \"provider_budget_ms\": ").append(snapshot.providerBudget().milliseconds())
                 .append(",\n  \"rate_search_min_hz\": ").append(snapshot.rateSearch().minimumHz())
                 .append(",\n  \"rate_search_max_hz\": ").append(snapshot.rateSearch().maximumHz())
                 .append(",\n  \"first_input_sample\": ").append(snapshot.firstInputIndex())

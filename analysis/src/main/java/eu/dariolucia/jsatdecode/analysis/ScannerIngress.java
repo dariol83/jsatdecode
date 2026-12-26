@@ -44,7 +44,7 @@ public final class ScannerIngress implements AutoCloseable {
     private final AtomicReference<List<ChannelBank.Status>> channelStatuses = new AtomicReference<>(List.of());
     private final AtomicLong monitoredChannel = new AtomicLong(-1);
     private final AtomicReference<RateConfiguration> rateConfiguration = new AtomicReference<>(
-            new RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic(), 0));
+            new RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic(), eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget.defaults(), 0));
     private final AtomicReference<SignalScannerFactory.ChannelSpectrum> channelSpectrum = new AtomicReference<>();
     private long workerChannel = -1, workerGeneration = -1, lastSpectrumEnd = -1, lastFeatureEnd = -1;
     private volatile FeatureAnalysis featureAnalysis;
@@ -188,8 +188,29 @@ public final class ScannerIngress implements AutoCloseable {
         try {
             if (closed) throw new IllegalStateException("Scanner stopped");
             rateConfiguration.updateAndGet(current -> current.settings.equals(settings) ? current
-                    : new RateConfiguration(settings, Math.incrementExact(current.revision)));
+                    : new RateConfiguration(settings, current.budget, Math.incrementExact(current.revision)));
         } finally { lock.unlock(); }
+    }
+    /** Changes the per-provider deadline for future windows. */
+    public void configureProviderBudget(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) {
+        Objects.requireNonNull(budget);
+        lock.lock();
+        try {
+            if (closed) throw new IllegalStateException("Scanner stopped");
+            rateConfiguration.updateAndGet(current -> current.budget.equals(budget) ? current
+                    : new RateConfiguration(current.settings, budget, Math.incrementExact(current.revision)));
+        } finally { lock.unlock(); }
+    }
+    /** Atomically changes search bounds and provider deadline for future windows. */
+    public void configureFeatureSettings(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search,
+                                         eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) {
+        Objects.requireNonNull(search);Objects.requireNonNull(budget);
+        lock.lock();
+        try {
+            if(closed)throw new IllegalStateException("Scanner stopped");
+            rateConfiguration.updateAndGet(current -> current.settings.equals(search) && current.budget.equals(budget) ? current
+                    : new RateConfiguration(search,budget,Math.incrementExact(current.revision)));
+        } finally {lock.unlock();}
     }
     /** Latest features only for the currently monitored channel generation. */
     public eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot latestFeatures() {
@@ -290,7 +311,7 @@ public final class ScannerIngress implements AutoCloseable {
                     var request = new SignalScannerFactory.ChannelRequest(c.offsetHz(), c.bandwidthHz(), c.decimation(), c.taps(), c.historySamples());
                     if (featureAnalysis == null) featureAnalysis = new FeatureAnalysis();
                     featureAnalysis.offer(new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Input(id, request, data,
-                            rateConfig.settings, rateConfig.revision));
+                            rateConfig.settings, rateConfig.revision, rateConfig.budget));
                     lastFeatureEnd = end;
                 }
             }
@@ -359,7 +380,7 @@ public final class ScannerIngress implements AutoCloseable {
         catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Interrupted waiting for scanner worker", e); }
     }
 
-    private record RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch settings, long revision) { }
+    private record RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch settings, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget, long revision) { }
     private record Entry(IqSampleView view, long bytes) { }
     private record RingView(float[] storage, int first, int complexSamples, long sampleIndex,
                             long timestampNanos, double sampleRate) implements IqSampleView {

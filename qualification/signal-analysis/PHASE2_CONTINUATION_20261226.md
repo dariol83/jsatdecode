@@ -348,3 +348,32 @@ The final analysis regression after the phase-spread change and follow-up
 fixtures was `mvn -o -pl analysis -am verify`; 160 analysis JUnit tests passed
 without failures, errors or skips. The full reactor passed before this final
 ordering change; the whole reactor and live hardware were not rerun afterward.
+
+## Further continuation: configurable provider deadline
+
+The API, standard scanner and Inspector open/change-channel dialogs now expose a
+per-provider call deadline in the range 50–5000 ms, default 750 ms. The
+standard scanner can apply deadline and rate-search changes atomically as one
+configuration revision. Evidence from an earlier revision is invalidated and
+new snapshots and JSON exports include the deadline. The setting is session-only.
+A call already in progress retains its old deadline; a provider that times out
+remains disabled for that analysis session, and noncooperative Java code cannot
+be forcibly stopped safely. Third-party scanners that do not advertise deadline
+support reject non-default values.
+
+The configured timeout, independent-provider continuation, changed-setting
+invalidation, atomic configuration, export metadata and channel lifecycle were
+exercised with synthetic data. `mvn -o -pl inspector -am verify` passed under
+Java 25.0.2 with a virtual X display: 161 analysis and 46 Inspector JUnit tests,
+no failures, errors or skips; the separate Inspector desktop smoke passed. An
+independent feature provider compiled against the previous API delivered
+synthetic channel evidence on both module path and classpath with the updated
+engine. This validates the tested compatibility path, not every third-party
+provider. Paced scanner-on checks again reported analysis drops; full
+acquisition-impact and hardware performance qualification remain open. The
+whole reactor was not rerun for this deadline change.
+
+Configurable deadlines do not complete the entire scheduling/artefact scope or
+Phase 2. Broader classifier and rate applicability, repeatability, temporal
+handling, the complete synthetic matrices, capture comparisons and hardware
+qualification remain open.

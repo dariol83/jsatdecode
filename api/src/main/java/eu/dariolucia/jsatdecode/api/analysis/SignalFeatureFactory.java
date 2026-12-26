@@ -42,13 +42,24 @@ public interface SignalFeatureFactory {
         public static RateSearch automatic() { return new RateSearch(0, 0); }
     }
 
+    /** Maximum time allowed for one provider call; timeout disables that provider for the session. */
+    record ProviderBudget(long milliseconds) {
+        /** Bounds the deadline to prevent unbounded per-provider waits. */
+        public ProviderBudget { if(milliseconds<50 || milliseconds>5000)throw new IllegalArgumentException("Provider budget must be 50–5000 ms"); }
+        /** Default per-call deadline. */ public static ProviderBudget defaults() { return new ProviderBudget(750); }
+    }
+
     /** One bounded immutable channel window, filter metadata and search settings. */
     record Input(long channelId, SignalScannerFactory.ChannelRequest channel,
-                 SignalScannerFactory.ChannelData samples, RateSearch rateSearch, long configurationRevision) {
+                 SignalScannerFactory.ChannelData samples, RateSearch rateSearch, long configurationRevision, ProviderBudget providerBudget) {
         /** Validates channel identity, metadata and configuration revision. */
         public Input {
             if (channelId < 1 || configurationRevision < 0) throw new IllegalArgumentException("Invalid channel ID or configuration revision");
-            Objects.requireNonNull(channel); Objects.requireNonNull(samples); Objects.requireNonNull(rateSearch);
+            Objects.requireNonNull(channel); Objects.requireNonNull(samples); Objects.requireNonNull(rateSearch); Objects.requireNonNull(providerBudget);
+        }
+        /** Compatibility constructor using the default provider budget. */
+        public Input(long channelId, SignalScannerFactory.ChannelRequest channel, SignalScannerFactory.ChannelData samples, RateSearch rateSearch, long configurationRevision) {
+            this(channelId,channel,samples,rateSearch,configurationRevision,ProviderBudget.defaults());
         }
         /** Compatibility constructor using automatic search limits. */
         public Input(long channelId, SignalScannerFactory.ChannelRequest channel, SignalScannerFactory.ChannelData samples) {
@@ -109,15 +120,20 @@ public interface SignalFeatureFactory {
     /** Snapshot provenance and immutable per-provider observations. */
     record Snapshot(long channelId, long generation, long firstInputIndex, long timestampNanos,
                     double sampleRate, int sampleCount, int transientSamples, int delayInputSamples,
-                    RateSearch rateSearch, long configurationRevision, List<Result> results) {
+                    RateSearch rateSearch, long configurationRevision, ProviderBudget providerBudget, List<Result> results) {
         /** Validates the window identity and copies the result list. */
         public Snapshot {
             if (channelId < 1 || generation < 0 || firstInputIndex < 0 || !Double.isFinite(sampleRate) || sampleRate <= 0 || sampleCount < 1 || sampleCount > 65536
                     || transientSamples < 0 || transientSamples > sampleCount || delayInputSamples < 0 || configurationRevision < 0)
                 throw new IllegalArgumentException("Invalid feature snapshot");
-            Objects.requireNonNull(rateSearch);
+            Objects.requireNonNull(rateSearch); Objects.requireNonNull(providerBudget);
             results = List.copyOf(results);
             if (results.size() > 64) throw new IllegalArgumentException("Too many feature results");
+        }
+        /** Compatibility constructor using the default provider budget. */
+        public Snapshot(long channelId,long generation,long firstInputIndex,long timestampNanos,double sampleRate,int sampleCount,int transientSamples,int delayInputSamples,
+                        RateSearch rateSearch,long configurationRevision,List<Result> results) {
+            this(channelId,generation,firstInputIndex,timestampNanos,sampleRate,sampleCount,transientSamples,delayInputSamples,rateSearch,configurationRevision,ProviderBudget.defaults(),results);
         }
         /** Compatibility constructor using automatic search limits. */
         public Snapshot(long channelId, long generation, long firstInputIndex, long timestampNanos,

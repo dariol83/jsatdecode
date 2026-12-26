@@ -17,7 +17,7 @@ class FeatureExportTest {
         var result=new SignalFeatureFactory.Result("test","1.0","CANDIDATE","uncertain",List.of(measurement),
                 List.of(new SignalFeatureFactory.Hypothesis("PSK","CANDIDATE","not validated")));
         var snapshot=new SignalFeatureFactory.Snapshot(8,3,2000,123,2000,1024,0,63,
-                new SignalFeatureFactory.RateSearch(100,300),2,List.of(result));
+                new SignalFeatureFactory.RateSearch(100,300),2,new SignalFeatureFactory.ProviderBudget(1200),List.of(result));
         Path output=directory.resolve("evidence.json");
         FeatureExport.write(output,snapshot,status,"file\"source");
         String json=Files.readString(output);
@@ -25,6 +25,7 @@ class FeatureExportTest {
         assertTrue(json.contains("\"first_input_sample\": 2000"));
         assertTrue(json.contains("\"sample_count\": 1024"));
         assertTrue(json.contains("\"configuration_revision\": 2"));
+        assertTrue(json.contains("\"provider_budget_ms\": 1200"));
         assertTrue(json.contains("\"rate_search_min_hz\": 100.0"));
         assertTrue(json.contains("\"rate_search_max_hz\": 300.0"));
         assertTrue(json.contains("\"version\": \"1.0\""));

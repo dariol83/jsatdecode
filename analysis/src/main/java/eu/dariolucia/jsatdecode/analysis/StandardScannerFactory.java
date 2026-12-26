@@ -95,6 +95,10 @@ public final class StandardScannerFactory implements SignalScannerFactory {
         }
         @Override public void monitorChannel(long id) { ingress.monitorChannel(id); }
         @Override public ChannelSpectrum latestChannelSpectrum() { return ingress.latestChannelSpectrum(); }
+        @Override public boolean supportsProviderBudget() { return true; }
+        @Override public void configureProviderBudget(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) { ingress.configureProviderBudget(budget); }
+        @Override public boolean supportsAtomicFeatureConfiguration() { return true; }
+        @Override public void configureFeatureSettings(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search,eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) { ingress.configureFeatureSettings(search,budget); }
         @Override public boolean supportsRateSearch() { return true; }
         @Override public void configureRateSearch(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch settings) { ingress.configureRateSearch(settings); }
         @Override public eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot latestFeatures() { return ingress.latestFeatures(); }

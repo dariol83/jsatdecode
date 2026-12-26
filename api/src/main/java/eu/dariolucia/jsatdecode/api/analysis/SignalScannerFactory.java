@@ -184,6 +184,18 @@ public interface SignalScannerFactory {
         default void configureRateSearch(SignalFeatureFactory.RateSearch settings) {
             throw new UnsupportedOperationException("Feature rate-search settings unavailable");
         }
+        /** Whether the provider accepts a per-feature execution deadline. */
+        default boolean supportsProviderBudget() { return false; }
+        /** Sets the deadline for future windows, invalidating earlier evidence. */
+        default void configureProviderBudget(SignalFeatureFactory.ProviderBudget budget) {
+            throw new UnsupportedOperationException("Feature provider deadline unavailable");
+        }
+        /** Whether rate search and provider budget can be changed as one atomic configuration. */
+        default boolean supportsAtomicFeatureConfiguration() { return false; }
+        /** Atomically changes both feature settings and invalidates earlier evidence. */
+        default void configureFeatureSettings(SignalFeatureFactory.RateSearch search,SignalFeatureFactory.ProviderBudget budget) {
+            throw new UnsupportedOperationException("Atomic feature configuration unavailable");
+        }
         /** Returns the latest selected-channel feature snapshot, or null while unavailable. */
         default SignalFeatureFactory.Snapshot latestFeatures() { return null; }
         /** Stops the worker and releases owned resources; may block. */
