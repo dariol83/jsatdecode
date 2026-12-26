@@ -19,3 +19,31 @@ rate qualification.
 - This matrix does not cover raised-cosine shaping, low SNR, burst windows,
   drift, near-Nyquist rates or true asynchronous streaming partition behavior.
   Those remain open even if this subset passes.
+
+## Additional shaped-signal diagnostic (preregistered)
+
+Root-raised-cosine BPSK with rolloff 0.35, span eight symbols, 16 samples per
+symbol, 512 symbols/s and 8192 samples/s. Use seeds 8120–8122, carrier offset
+73 Hz and additive Gaussian component standard deviation 0.01. The first
+8192 output samples after discarding the filter startup are analysed with a
+100–1500 Hz search. Record the observed spectral and correlation candidates;
+the fundamental must appear in an observed top-three list within 5.12 Hz.
+This fixture is not a substitute for an independent multi-SNR, multi-shaping
+or streaming-partition qualification matrix.
+
+## Additional drift and sample-rate boundaries (preregistered)
+
+Rectangular BPSK at 8192 samples/s and 8192 samples, 512 symbols/s with carrier
+frequency sweeping from 50 to 110 Hz (seed 9401), and 2730 symbols/s with
+carrier 50 Hz (seed 9402). Both use independent Gaussian noise with component
+standard deviation 0.01. Search 100–3500 Hz with full channel bandwidth 3500 Hz;
+the actual rate must appear among the first three observed nonlinear spectral
+candidates within 1% or 1 Hz. The near-Nyquist case has approximately three
+samples per symbol, not two. A 512-sample window must report insufficient.
+These are limited reference fixtures, not a complete drift or Nyquist sweep.
+
+Noise-only diagnostic: 16 independent complex Gaussian windows, 8192 samples,
+seeds 9600–9615, component standard deviation 1, same 100–3500 Hz search. Count
+windows returning candidates; every observed candidate must remain bounded and
+explicitly unvalidated. This characterises a limited false-candidate workload,
+not a statistical false-alarm guarantee.

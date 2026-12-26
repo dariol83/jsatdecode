@@ -85,18 +85,22 @@ Current providers, their scope and limitations:
   are outside this model.
 - **Rate candidates:** spectra and zero-padded linear autocorrelation of centred squared
   envelope, absolute successive squared-envelope differences, and CFO-centred
-  phase-change energy, with peak-to-median screening. Transition analysis is
+  phase-change energy, with peak-to-local-median screening (20 times the
+  local median, excluding the peak and two adjacent bins). Transition analysis is
   skipped when its mean is at most 1e-6 of mean squared-envelope power, avoiding
   floating-point residue on an ideal carrier. Observed spectral peaks are
   ordered by weighted power at up to six integer harmonics; this can bias the
-  ordering and is not proof of a fundamental. The top three peaks and
+  ordering and is not proof of a fundamental. Each spectral peak reports its
+  local-median-relative strength and contiguous half-power FFT-bin width; both
+  depend on the analysis window and the strength is not calibrated SNR. The top three peaks and
   correlation lags are alternatives within the configured
   interval. Their half/double interpretations are explicitly marked as derived,
   unconfirmed alternatives, not separately detected peaks. Up to three selected
-  peaks receive a targeted one-sample conjugate delay-product cyclic analysis
+  peaks, chosen across feature families in candidate-rank order, receive a targeted one-sample conjugate delay-product cyclic analysis
   using rectangular windows of up to 1024 samples with 50% hop. The mean and
   spread of per-window normalized magnitudes are reported; overlapping windows
-  are not independent. This is dependent evidence, not a full SCF search.
+  are not independent. The tested frequencies are also ordered by their cyclic
+  strength; this ordering is dependent evidence, not confidence or a full SCF search.
   The envelope- and phase-transition spectra also publish 32 measured,
   search-band-normalised FFT power buckets each, for display alongside observed
   peak markers. Bucketisation is a display reduction, not a precision estimate.

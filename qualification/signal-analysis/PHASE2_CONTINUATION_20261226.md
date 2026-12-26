@@ -186,3 +186,47 @@ Verification: `mvn -pl inspector -am verify` passed under Java 25.0.2 with a
 virtual X display. Analysis ran 142 JUnit tests and Inspector ran 46, without
 failures, errors or skips. The shared-host paced-load scanner-on checks reported
 analysis drops, so this run does not qualify performance or acquisition impact.
+
+## Further rate-estimator continuation: shaped signals and cyclic ordering
+
+The bounded cyclic method now selects observed candidates across feature
+families in rank order, instead of filling the three slots from the first
+feature alone. It reports an ordering of the tested candidates by measured
+cyclic strength. These are dependent observations, not probabilities or
+validated symbol rates.
+
+The preregistered root-raised-cosine BPSK reference (three seeds, 512 symbols/s,
+16 samples/symbol) passed its observed top-three check. Additional fixed
+rectangular BPSK references passed with a 60 Hz/s carrier sweep and with
+approximately three samples/symbol; a 512-sample window returned insufficient.
+The fixture definitions are in `PHASE2_SYNTHETIC_RATE_MATRIX.md`. These checks
+are limited: independent shaping/rolloff families, severe noise, ambiguous and
+interference-only inputs, burst/partial windows, real streaming block
+partitions, more drift and rates closer to Nyquist remain to be tested. P2-G03
+is not qualified; the fixtures do not cover all synthetic qualification.
+Real captures with independently established rates and live hardware remain
+necessary for P2-G05 and P2-G06.
+
+The preregistered 16-window complex Gaussian noise diagnostic initially
+returned unvalidated rate candidates in 16/16 windows. Replacing the global
+peak floor with a local median screen reduced that to 2/16 on the same fixtures;
+the shaped, drift, three-samples-per-symbol and rectangular known-rate checks
+still passed. This is a small, reused diagnostic set, not an independent
+false-alarm measurement; low-SNR sensitivity and more adverse conditions remain
+open. The local screen adds processing work and has not been performance
+qualified on live acquisition hardware.
+
+Observed nonlinear spectral peaks now report local-median-relative strength and
+contiguous half-power FFT-bin width, with bin resolution and method caveats.
+A noiseless fixture initially failed the new strength assertion because its
+local spectral floor was zero and dB strength was therefore unavailable; adding
+a small deterministic noise floor to the fixture made that check applicable.
+
+Final verification of this continuation: `mvn -o -pl analysis -am verify`
+passed with Java 25.0.2; 146 analysis JUnit tests ran without failures, errors
+or skips, including the shaped, boundary, noise and peak-metadata fixtures. An
+intermediate full run failed the noiseless strength assertion described above;
+the final run passed after correcting the fixture. The noise-only baseline is
+2/16 candidate windows on the reused fixed diagnostic, not a qualification of
+false-alarm probability. The Inspector and whole reactor were not re-run for
+this rate-provider-only continuation.

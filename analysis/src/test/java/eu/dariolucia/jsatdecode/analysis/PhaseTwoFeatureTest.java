@@ -160,14 +160,19 @@ class PhaseTwoFeatureTest {
     @Test void amplitudeAndPhaseChangeProduceUnconfirmedRateCandidates() {
         int n=8192,rate=8192,symbol=512;float[] am=new float[n*2],bpsk=new float[n*2];var random=new Random(512);
         int bit=1;
-        for(int i=0;i<n;i++){double a=1+.4*Math.cos(2*Math.PI*symbol*i/rate);am[2*i]=(float)a;
+        for(int i=0;i<n;i++){double a=1+.4*Math.cos(2*Math.PI*symbol*i/rate);am[2*i]=(float)(a+.0001*random.nextGaussian());
             if(i%16==0)bit=random.nextBoolean()?1:-1;bpsk[2*i]=bit;}
         var r1=new RateFeatureFactory().create().analyse(input(am,rate,1024));
         assertTrue(r1.measurements().stream().filter(m->m.id().startsWith("envelope_spectrum.candidate"))
                 .anyMatch(m->Math.abs(m.value()-symbol)<=1),r1.toString());
+        assertTrue(measurement(r1,"envelope_spectrum.candidate.1.half_power_width")>=1);
+        assertTrue(measurement(r1,"envelope_spectrum.candidate.1.local_strength")>0);
         assertEquals(symbol,measurement(r1,"cyclic.delay_product.candidate.1.frequency"),1);
         assertTrue(measurement(r1,"cyclic.delay_product.candidate.1.strength")>.1);
         assertTrue(measurement(r1,"cyclic.delay_product.candidate.1.windows")>3);
+        assertTrue(measurement(r1,"cyclic.delay_product.rank.1.strength") >= measurement(r1,"cyclic.delay_product.candidate.1.strength"));
+        assertTrue(r1.measurements().stream().filter(m->m.id().equals("cyclic.delay_product.rank.1.frequency"))
+                .allMatch(m->m.method().contains("dependent") && m.method().contains("not a validated")));
         assertTrue(r1.measurements().stream().filter(m->m.id().equals("cyclic.delay_product.candidate.1.strength"))
                 .allMatch(m->m.method().contains("conjugate") && m.method().contains("hop=")));
         var r2=new RateFeatureFactory().create().analyse(input(bpsk,rate,1024));
@@ -185,7 +190,7 @@ class PhaseTwoFeatureTest {
         var factory=new RateFeatureFactory();
         var narrow=new SignalFeatureFactory.Input(1,base.channel(),base.samples(),new SignalFeatureFactory.RateSearch(600,1000),4);
         var result=factory.create().analyse(narrow);
-        assertTrue(result.measurements().stream().filter(m->m.id().contains("candidate"))
+        assertTrue(result.measurements().stream().filter(m->m.id().matches(".*_(spectrum|autocorrelation)\\.candidate\\.[123]"))
                 .allMatch(m->m.value()>=600 && m.value()<=1000),result.toString());
         var automatic=factory.create().analyse(base);
         assertTrue(automatic.measurements().stream().anyMatch(m->m.id().endsWith(".half_interpretation")

@@ -9,7 +9,7 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.2", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.3", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -35,11 +35,26 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             analyseSeries(envelopeChange,x.sampleRate(),minimum,maximum,"envelope_change",out);
         analyseSeries(phaseChange,x.sampleRate(),minimum,maximum,"phase_change",out);
         var candidates=new ArrayList<Double>();
-        for(var m:List.copyOf(out)) if(m.id().matches("(envelope|envelope_change|phase_change)_spectrum\\.candidate\\.[123]")) {
-            if(candidates.stream().noneMatch(f->Math.abs(f-m.value())<x.sampleRate()/n)) candidates.add(m.value());
-            if(candidates.size()==3)break;
+        for(int rank=1;rank<=3 && candidates.size()<3;rank++) {
+            for(var m:List.copyOf(out)) if(m.id().matches("(envelope|envelope_change|phase_change)_spectrum\\.candidate\\."+rank)) {
+                if(candidates.stream().noneMatch(f->Math.abs(f-m.value())<x.sampleRate()/n)) candidates.add(m.value());
+                if(candidates.size()==3)break;
+            }
         }
         for(int i=0;i<candidates.size();i++) cyclicObservation(x,start,n,candidates.get(i),i+1,out);
+        // Rank only candidates actually tested by the dependent cyclic method.
+        var cyclic=new ArrayList<double[]>();
+        for(int i=0;i<candidates.size();i++) {
+            String id="cyclic.delay_product.candidate."+(i+1)+".strength";
+            double frequency=candidates.get(i);
+            out.stream().filter(m->m.id().equals(id)).findFirst().ifPresent(m->cyclic.add(new double[]{frequency,m.value()}));
+        }
+        cyclic.sort(Comparator.comparingDouble((double[] c)->c[1]).reversed());
+        for(int i=0;i<cyclic.size();i++) {
+            String id="cyclic.delay_product.rank."+(i+1);
+            out.add(new Measurement(id+".frequency",cyclic.get(i)[0],"Hz",x.sampleRate()/n,"observed spectral candidate ordered by dependent cyclic strength; not a validated symbol rate"));
+            out.add(new Measurement(id+".strength",cyclic.get(i)[1],"ratio",null,"mean normalised cyclic window magnitude; correlated evidence, not confidence"));
+        }
         boolean hasCandidate=out.stream().anyMatch(m->m.id().contains("candidate."));
         return new Result(descriptor().id(),hasCandidate?"CANDIDATE":"INCONCLUSIVE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }
@@ -76,13 +91,23 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         double resolution=rate/n; var peaks=new ArrayList<Integer>();
         if(name.equals("phase_change") || name.equals("envelope_change"))
             addSpectrumPlot(power,resolution,minimum,maximum,name,out);
-        for(int i=2;i<n/2-1 && i*resolution<=maximum;i++)if(i*resolution>=minimum && power[i]>power[i-1]&&power[i]>power[i+1]&&power[i]>Math.max(1e-20,floor*12))peaks.add(i);
+        for(int i=2;i<n/2-1 && i*resolution<=maximum;i++)
+            if(i*resolution>=minimum && power[i]>power[i-1] && power[i]>power[i+1]
+                    && power[i]>Math.max(1e-20,localFloor(power,i,floor)*20))peaks.add(i);
         // A transition train often has equally strong harmonics; retain only
         // observed peaks and use their harmonic support for ordering.
         peaks.sort(Comparator.comparingDouble((Integer i)->harmonicScore(power,floor,i)).reversed());
         for(int k=0;k<Math.min(3,peaks.size());k++){
             int bin=peaks.get(k); double value=bin*resolution; String id=name+"_spectrum.candidate."+(k+1);
             out.add(new Measurement(id,value,"Hz",resolution,"observed nonlinear peak ordered by harmonic support; fundamental or unrelated periodic component"));
+            double reference=localFloor(power,bin,floor);
+            if(reference>0)out.add(new Measurement(id+".local_strength",10*Math.log10(power[bin]/reference),"dB",null,
+                    "FFT peak power relative to local median; not a calibrated SNR"));
+            int left=bin,right=bin;
+            while(left>1 && power[left-1]>=power[bin]/2)left--;
+            while(right<n/2-1 && power[right+1]>=power[bin]/2)right++;
+            out.add(new Measurement(id+".half_power_width",(right-left+1)*resolution,"Hz",resolution,
+                    "contiguous FFT bins at or above half peak power; window and resolution dependent"));
             if(value/2>=minimum)out.add(new Measurement(id+".half_interpretation",value/2,"Hz",resolution/2,"unconfirmed half-rate interpretation, not a separately observed peak"));
             if(value*2<=maximum)out.add(new Measurement(id+".double_interpretation",value*2,"Hz",resolution*2,"unconfirmed double-rate interpretation, not a separately observed peak"));
         }
@@ -112,6 +137,14 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         for(int harmonic=1;harmonic<=6 && harmonic*bin<power.length/2;harmonic++)
             score+=Math.max(0,power[harmonic*bin]-floor)/harmonic;
         return score;
+    }
+    private static double localFloor(double[] power,int bin,double globalFloor) {
+        double[] nearby=new double[64];int count=0;
+        for(int i=Math.max(1,bin-34);i<=Math.min(power.length/2-1,bin+34);i++)
+            if(Math.abs(i-bin)>2)nearby[count++]=power[i];
+        if(count<8)return globalFloor;
+        Arrays.sort(nearby,0,count);
+        return Math.max(globalFloor*.25,nearby[count/2]);
     }
     private static void addSpectrumPlot(double[] power,double resolution,double minimum,double maximum,String name,List<Measurement> out) {
         double lo=Math.max(minimum,resolution),hi=Math.min(maximum,(power.length/2-1)*resolution);
