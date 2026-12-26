@@ -40,7 +40,9 @@ Current providers, their scope and limitations:
   standard deviation and percentiles; raw I/Q power ratio and correlation;
   fraction of components with magnitude at least one; circular mean and
   percentiles and a 64-bin histogram of adjacent phase increments, plus relative power and mean-frequency
-  change between non-overlapping same-generation windows. Phase increments require both
+  change between non-overlapping same-generation windows. A possible-transient
+  flag marks relative power changes of at least 6 dB between sampled windows;
+  it cannot distinguish fading, AGC, bursts or interference. Phase increments require both
   amplitudes to exceed the larger of 10% of the window median, 1% of its 90th
   percentile and 1e-10 in relative units; the accepted-pair fraction is reported.
   This is a fade gate, not a measured SNR or a guarantee of valid phase. With
@@ -57,15 +59,19 @@ Current providers, their scope and limitations:
   release threshold. Reports a sampled fraction and first/last timing within
   the snapshot; resolution is 64/channel-rate seconds. Complete events also
   yield duration histogram buckets and mean duration; observed interior onsets
-  yield a mean inter-onset interval. Events touching a snapshot boundary are
+  yield a mean inter-onset interval and an in-window inter-onset histogram.
+  Events touching a snapshot boundary are
   counted as partial and excluded from complete-duration statistics. When the
   contrast is insufficient it returns inconclusive. Continuous-time duty cycle
   and long-term inter-burst statistics are not established.
 - **Carrier and sideband observations:** a Hann periodogram over the largest
   power-of-two valid tail, median density and local peaks at least ten times the
-  median. The strongest peak and a possible symmetric pair are relative to the
-  channel centre; the reported spacing is not a symbol rate. Peaks may be
-  unrelated or interference. A conditional in-band noise and SNR observation
+  in-band median. The strongest peak and a possible symmetric pair are selected
+  within the requested passband and are relative to the channel centre; the reported spacing is not a symbol rate. Peaks may be
+  unrelated or interference. The 5% and 95% cumulative in-band power offsets
+  and their central-90% width describe the measured periodogram, including
+  noise and interference; they do not establish symbol rate or transmitter-only
+  occupied bandwidth. A conditional in-band noise and SNR observation
   uses the passband median periodogram divided by ln(2), then compares the
   integrated excess to the inferred noise power. The estimate assumes flat
   complex Gaussian noise with a noise-dominated median; the code does not
@@ -114,7 +120,10 @@ Current providers, their scope and limitations:
   of total transformed FFT power helps distinguish a concentrated line from a
   peak above a low median; off-bin leakage reduces the fraction.
 - **Modulation evidence:** untimed raw-sample magnitude variation, normalized
-  second/fourth complex moments and phase-increment coherence. It may show a
+  second/fourth complex moments, normalized fourth-order C40/C42 cumulants,
+  and phase-increment coherence. Cumulants assume zero-mean input, use
+  population estimators without finite-sample or noise corrections and are
+  affected by carrier offset and pulse shape. It may show a
   tentative CW, broad PSK/continuous-phase, FSK/FM/PM or amplitude-varying
   interpretation. These are intentionally coarse heuristics and are sensitive
   to CFO, pulse shape, noise and interference. There are no calibrated posterior
@@ -124,7 +133,10 @@ Current providers, their scope and limitations:
   FSK/FM/PM or amplitude-varying alternatives when simple evidence thresholds
   are met. With high amplitude variation, concentrated power-line or frequency
   evidence is retained as a coarse alternative alongside an explicit unknown or
-  overlap outcome. Missing evidence yields inconclusive. Line strengths are
+  overlap outcome. Two or four separated phase-increment histogram peaks may
+  additionally yield a tentative 2-FSK/two-level-FM or 4-FSK/four-level-FM
+  alternative; these are not recovered symbol clusters or a modulation proof.
+  Missing evidence yields inconclusive. Line strengths are
   correlated and the alternatives are not calibrated or qualified classifications.
 
 The optional JSON RF evidence export is versioned, refuses overwrites, records

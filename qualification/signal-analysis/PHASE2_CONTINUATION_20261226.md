@@ -230,3 +230,76 @@ the final run passed after correcting the fixture. The noise-only baseline is
 2/16 candidate windows on the reused fixed diagnostic, not a qualification of
 false-alarm probability. The Inspector and whole reactor were not re-run for
 this rate-provider-only continuation.
+
+## Further continuation: in-band spectrum and modulation moments
+
+The spectral provider now selects its median floor and strongest/symmetric
+peaks inside the configured channel passband. A synthetic case with a stronger
+out-of-band tone checks that it is not selected. The provider also reports the
+5% and 95% cumulative in-band periodogram offsets and their 90% width. These
+include noise and interference and are neither transmitter-only bandwidth nor a
+symbol-rate estimate.
+
+The modulation provider reports normalized fourth-order C40 and C42 cumulants,
+explicitly stating its zero-mean and uncorrected population-estimator
+assumptions. Deterministic BPSK, QPSK and Gaussian-noise fixtures exercise their
+expected values. The activity provider reports an in-window inter-onset
+histogram as well as a mean; it still does not infer events across gaps.
+A relative-power-change flag marks changes of at least 6 dB across sampled
+windows; it is a possible transient, not identification of its cause. A
+synthetic test checks the flag and reset behavior. A two-worker synthetic test
+checks that channels with different sample rates,
+IQ powers and generations retain independent evidence and provenance. This is
+not a full concurrent-session or performance qualification.
+
+These additions do not complete Phase 2 or its synthetic qualification. The
+outstanding classifier breadth, rate/false-alarm matrix, cross-window temporal
+analysis, scheduling configuration and real-capture/hardware work remain open.
+
+The hypothesis combiner also offers explicitly tentative two- or four-level
+FSK/FM alternatives when its phase-increment histogram has the corresponding
+number of separated peaks. Tests use constructed histogram evidence and
+synthetic continuous-phase two- and four-level signals; the alternatives do
+not prove modulation order or recovered symbol clusters. The repeated existing
+class matrix is recorded as `PHASE2_SYNTHETIC_CLASS_MATRIX_LEVELS_20261226.csv`.
+Its same-fixture compatible top-one counts were 8/8 at 30 dB, 6/8 at 12 dB and
+2/8 at 3 dB; top-three counts were 8/8, 8/8 and 4/8 respectively. These broad
+alternatives are not an independent classifier qualification.
+
+## Independent noise, continuous-phase diagnostics and verification
+
+The independent 64-window Gaussian noise rate diagnostic returned unvalidated
+candidates in 6/64 windows; all six had spectral candidates and none had
+correlation candidates. The original 16 windows used to adjust the screen were
+not reused for this count. This limited diagnostic does not establish a general
+false-alarm rate, and the 6/64 result remains an open weakness.
+
+The preregistered MSK and Gaussian-smoothed CPM diagnostics initially placed
+BPSK first in both cases; the broad FSK/FM/PM alternative was fourth for MSK and
+third for the Gaussian-smoothed case. The combiner was adjusted to retain the
+continuous-phase alternative in the first three when multiple power-line orders
+are simultaneously strong. The same fixtures then placed it third for both,
+but **BPSK remains the first-ranked candidate on both fixtures**. This is a
+known classifier failure, not a successful MSK/GMSK identification. The two
+fixtures and reordering are not an independent classifier qualification.
+
+An earlier full reactor run failed the desktop lifecycle test while waiting for
+a spectrum; its old assertion did not distinguish a worker failure from a
+snapshot becoming unavailable between two reads. The test now retains the
+observed immutable snapshot and checks the worker failure separately. An
+intermediate focused rerun could not start its X server because the display was
+already in use. The focused run on a new display and a subsequent `mvn clean
+verify` passed; the full run used Java 25.0.2 with a virtual X display and had
+153 analysis and 46 Inspector JUnit tests, without failures, errors or skips.
+It preceded the final continuous-phase ordering change and diagnostic fixture.
+After those changes, `mvn -o -pl analysis -am verify` passed with 157 analysis
+JUnit tests, without failures, errors or skips. The full reactor was not rerun
+after that last ordering change. The full-run scanner-on paced-load checks
+reported analysis drops (2638 CF32 and 1212 CS16); they do not qualify Phase 2
+performance or establish no acquisition impact.
+
+Phase 2 implementation and synthetic qualification remain incomplete, including
+rate false-candidate behavior, the broad classifier and independent class/SNR
+matrix, cross-window temporal handling and configurable scheduling. Real
+captures with independently established rates and signal types and live SDR
+performance checks remain necessary for P2-G05 and P2-G06.

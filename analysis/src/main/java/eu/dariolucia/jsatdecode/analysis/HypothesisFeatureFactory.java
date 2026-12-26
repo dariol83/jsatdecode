@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Combines same-window measurements without calibrated confidence claims. */
 public final class HypothesisFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.2", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.3", SPI_VERSION,
             512,8192,"Untimed moment/line heuristics do not validate waveform order, coding or protocol"); }
     @Override public Analyser create() { return new Combiner(); }
     private final class Combiner implements FusionAnalyser {
@@ -28,13 +28,17 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                 boolean frequencyLevels=separatedFrequencyPeaks(evidence);
                 if(frequencyLevels)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","CANDIDATE",
                         "Separated instantaneous-frequency concentrations; phase modulation, interference and other alternatives remain possible"));
+                if(frequencyLevels) addLevelAlternatives(evidence,h);
                 boolean second=strongLine(evidence,p2,2), fourth=strongLine(evidence,p4,4), eighth=strongLine(evidence,p8,8);
                 if(second)h.add(new Hypothesis("BPSK","CANDIDATE","Second-power spectral line; CW, FSK, interference and other alternatives remain possible"));
                 if(fourth)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE","Fourth-power spectral line; timing and phase recovery are unavailable"));
+                boolean ambiguousLines=!frequencyLevels && second && fourth && eighth;
+                if(ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE",
+                        "Multiple power-line orders are compatible with continuous-phase signals as well as PSK"));
                 if(eighth)h.add(new Hypothesis("8PSK","ALTERNATIVE","Eighth-power spectral line may also arise from lower-order PSK or interference"));
                 if(p2==null || p4==null || p8==null || !(second || fourth || eighth))
                     h.add(new Hypothesis("PSK family","ALTERNATIVE", "A missing or weak power line is not evidence against PSK"));
-                if(!frequencyLevels)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
+                if(!frequencyLevels && !ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
                 if(value(evidence,"symmetric_pair.spacing")!=null)h.add(new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE","A tentative symmetric pair is compatible but is not evidence of a shared transmitter by itself"));
             } else {
                 h.add(new Hypothesis("ASK/OOK, QAM, AM or fading","CANDIDATE","Amplitude variation is compatible with several families and with noise or interference"));
@@ -42,8 +46,13 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                     h.add(new Hypothesis("PSK family","ALTERNATIVE","A concentrated power line can also occur with noisy PSK; amplitude modulation and interference remain possible"));
                 if(separatedFrequencyPeaks(evidence))
                     h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Frequency concentrations can coexist with amplitude variation, noise or interference"));
+                addLevelAlternatives(evidence,h);
                 h.add(new Hypothesis("Unknown or overlapping signals","ALTERNATIVE","The observed amplitude variation does not establish a waveform family"));
             }
+            if(value(evidence,"sinusoidal_phase.modulation_index")!=null)
+                h.add(new Hypothesis("Sinusoidal FM/PM","ALTERNATIVE","A conditional single-tone phase model fits; the phase trajectory cannot distinguish physical FM from PM"));
+            if(cv>=.30 && value(evidence,"symmetric_pair.spacing")!=null)
+                h.add(new Hypothesis("AM or symmetric multitone","ALTERNATIVE","Amplitude variation and symmetric peaks are compatible with AM or unrelated signals"));
             return new Result(descriptor().id(),"CANDIDATE","Ordinal exploratory alternatives; correlated features are not independent and no probabilities are calibrated",List.of(),h);
         }
         private Double value(List<Result> results,String id) {
@@ -56,18 +65,28 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             return peak!=null && peak>20 && (fraction==null || fraction>=.10);
         }
         private boolean separatedFrequencyPeaks(List<Result> evidence) {
-            double[] bins=new double[64]; int count=0;
+            return frequencyPeakCount(evidence)>=2;
+        }
+        private void addLevelAlternatives(List<Result> evidence,List<Hypothesis> hypotheses) {
+            int levels=frequencyPeakCount(evidence);
+            if(levels==2 || levels==4) hypotheses.add(new Hypothesis(levels+"-FSK / "+levels+"-level FM","ALTERNATIVE",
+                    "Untimed phase-increment histogram has "+levels+" separated concentrations; binning, noise, PM and unrelated signals can produce them"));
+        }
+        private int frequencyPeakCount(List<Result> evidence) {
+            double[] bins=new double[64]; int count=0;double sum=0;
             for(int i=0;i<bins.length;i++) {
                 Double v=value(evidence,"frequency_deviation.bin."+String.format(java.util.Locale.ROOT,"%02d",i));
-                if(v!=null){bins[i]=v;count++;}
+                if(v!=null){if(v<0 || v>1)return 0;bins[i]=v;sum+=v;count++;}
             }
-            if(count!=64) return false;
+            if(count!=64 || Math.abs(sum-1)>1e-6) return 0;
             // Three-bin smoothing tolerates samples lying on bin boundaries.
             double[] smooth=new double[64];
             for(int i=1;i<63;i++) smooth[i]=bins[i-1]+bins[i]+bins[i+1];
-            for(int i=2;i<61;i++) if(smooth[i]>=.12 && smooth[i]>smooth[i-1] && smooth[i]>=smooth[i+1])
-                for(int j=i+3;j<62;j++) if(smooth[j]>=.12 && smooth[j]>smooth[j-1] && smooth[j]>=smooth[j+1]) return true;
-            return false;
+            int peaks=0,last=-3;
+            for(int i=2;i<62;i++) if(smooth[i]>=.12 && smooth[i]>smooth[i-1] && smooth[i]>=smooth[i+1] && i-last>=3) {
+                peaks++;last=i;
+            }
+            return peaks;
         }
     }
 }

@@ -11,6 +11,28 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FeatureAnalysisTest {
+    @Test void concurrentWorkersKeepSignalAndProvenanceSeparate() {
+        int n=2048;float[] a=new float[2*n],b=new float[2*n];
+        for(int i=0;i<n;i++) {
+            double p=2*Math.PI*512*i/8192,q=2*Math.PI*256*i/4096;
+            a[2*i]=(float)Math.cos(p);a[2*i+1]=(float)Math.sin(p);
+            b[2*i]=(float)(.5*Math.cos(q));b[2*i+1]=(float)(.5*Math.sin(q));
+        }
+        var ca=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        var ia=new SignalFeatureFactory.Input(1,ca,new SignalScannerFactory.ChannelData(a,0,100,2,8192,1,63,0));
+        var ib=new SignalFeatureFactory.Input(2,ca,new SignalScannerFactory.ChannelData(b,0,200,3,4096,1,63,0));
+        try(var first=new FeatureAnalysis(List.of(new QualityFeatureFactory()));
+            var second=new FeatureAnalysis(List.of(new QualityFeatureFactory()))) {
+            first.offer(ia);second.offer(ib);
+            assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(first.latest()==null || second.latest()==null)Thread.sleep(5);});
+            var x=first.latest();var y=second.latest();
+            assertEquals(1,x.channelId());assertEquals(2,y.channelId());
+            assertEquals(2,x.generation());assertEquals(3,y.generation());
+            assertEquals(8192,x.sampleRate());assertEquals(4096,y.sampleRate());
+            assertEquals(1,x.results().getFirst().measurements().stream().filter(m->m.id().equals("power.mean")).findFirst().orElseThrow().value(),1e-6);
+            assertEquals(.25,y.results().getFirst().measurements().stream().filter(m->m.id().equals("power.mean")).findFirst().orElseThrow().value(),1e-6);
+        }
+    }
     private static SignalFeatureFactory.Input input(long first, long generation) {
         return new SignalFeatureFactory.Input(1, new SignalScannerFactory.ChannelRequest(0,600,4,127,256),
                 new SignalScannerFactory.ChannelData(new float[512],first,0,generation,2000,4,63,0));

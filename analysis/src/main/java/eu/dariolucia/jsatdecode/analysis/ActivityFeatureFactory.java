@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Short-window energy activity with a low-quantile local baseline. */
 public final class ActivityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.1", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.2", SPI_VERSION,
             512, 8192, "Activity is sampled within one window, not continuous-time duty cycle"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -54,8 +54,12 @@ public final class ActivityFeatureFactory implements SignalFeatureFactory {
             for(int i=0;i<buckets.length;i++)m.add(new Measurement("activity.duration_windows."+buckets[i],durationHistogram[i],"events",null,"complete-event duration histogram in 64-sample energy windows"));
         }
         if(!onsetPeriods.isEmpty()) {
-            double sum=0; for(int period:onsetPeriods)sum+=period;
+            double sum=0; int[] histogram=new int[4];
+            for(int period:onsetPeriods) {sum+=period;histogram[period<=2?0:period<=4?1:period<=8?2:3]++;}
             m.add(new Measurement("activity.inter_onset.mean",sum/onsetPeriods.size()*resolution,"s",2*resolution,"onsets observed inside this window; no cross-gap inference"));
+            String[] buckets={"1_2","3_4","5_8","9_plus"};
+            for(int i=0;i<buckets.length;i++)m.add(new Measurement("activity.inter_onset_windows."+buckets[i],histogram[i],"events",null,
+                    "inter-onset histogram in 64-sample windows; only onsets observed inside this window"));
         }
         return new Result(descriptor().id(),"OBSERVED","Thresholds depend on the local observation; partial events are excluded from duration statistics",m,List.of());
     }

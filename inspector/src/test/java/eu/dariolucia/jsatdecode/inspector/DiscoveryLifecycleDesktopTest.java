@@ -230,15 +230,25 @@ class DiscoveryLifecycleDesktopTest {
                 });
                 assertNull(session.failure());
                 session.monitorChannel(manualId);
+                var observedSpectrum = new AtomicReference<eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelSpectrum>();
                 assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-                    while (session.latestChannelSpectrum() == null && session.failure() == null) Thread.sleep(5);
+                    while ((observedSpectrum.get() == null) && session.failure() == null) {
+                        observedSpectrum.set(session.latestChannelSpectrum());
+                        if (observedSpectrum.get() == null) Thread.sleep(5);
+                    }
                 });
-                assertNotNull(session.latestChannelSpectrum(), "channel spectrum preview missing while scanning suspended");
+                assertNull(session.failure(), "scanner worker failed while waiting for spectrum");
+                assertNotNull(observedSpectrum.get(), "channel spectrum preview missing while scanning suspended");
+                var observedFeatures = new AtomicReference<eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot>();
                 assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
-                    while (session.latestFeatures() == null && session.failure() == null) Thread.sleep(5);
+                    while (observedFeatures.get() == null && session.failure() == null) {
+                        observedFeatures.set(session.latestFeatures());
+                        if (observedFeatures.get() == null) Thread.sleep(5);
+                    }
                 });
-                assertNotNull(session.latestFeatures(), "channel RF evidence missing while scanning suspended");
-                assertTrue(session.latestFeatures().results().stream().anyMatch(r -> r.providerId().equals("jsatdecode.rf.quality")));
+                assertNull(session.failure(), "scanner worker failed while waiting for features");
+                assertNotNull(observedFeatures.get(), "channel RF evidence missing while scanning suspended");
+                assertTrue(observedFeatures.get().results().stream().anyMatch(r -> r.providerId().equals("jsatdecode.rf.quality")));
                 assertTrue(session.channels().getFirst().retainedSamples() > 0, "channel baseband empty");
                 var search = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(100, 3000);
                 long oldGeneration = session.channels().getFirst().generation();

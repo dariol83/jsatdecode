@@ -30,3 +30,15 @@ all required real-world modulation orders.
   preregistered, sufficiently broad supported/unsupported class matrix, weaker
   SNR boundaries, shaped signals, independent repeats and the specified
   top-rank criterion.
+
+## Additional continuous-phase diagnostic (preregistered)
+
+Generate one deterministic binary continuous-phase fixture each with
+rectangular frequency pulses (MSK modulation index 0.5) and with a normalized
+Gaussian frequency-smoothing kernel (BT=0.3), seeds 24001 and 24002 respectively.
+Both use 8192 samples/s, 512 symbols/s, 8192 samples, 73 Hz carrier offset and
+independent Gaussian component noise standard deviation 0.01. Record the
+ordered hypotheses and whether a broad FSK/FM/PM family is present in the top
+three. Do not equate frequency-histogram peaks or these broad alternatives with
+validated MSK/GMSK classification. These two fixtures do not qualify the
+complete CPM family or establish a detection rate.

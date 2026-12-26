@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Relative IQ and instantaneous-frequency observations; no calibration assumed. */
 public final class QualityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.3", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.4", SPI_VERSION,
             128, 8192, "Relative IQ units; component-level warning is not an ADC clipping measurement"); }
     @Override public Analyser create() { return new QualityAnalyser(); }
     private final class QualityAnalyser implements Analyser {
@@ -34,8 +34,13 @@ public final class QualityFeatureFactory implements SignalFeatureFactory {
                 double drift=delta/seconds;
                 if(seconds>0 && Double.isFinite(drift))measurements.add(new Measurement("frequency.window_change_rate",drift,"Hz/s",null,
                         "difference of non-overlapping circular mean phase increments; modulation and aliases may bias it"));
-                if(seconds>0 && previousPower>0 && power.get().value()>0)measurements.add(new Measurement("power.window_change",10*Math.log10(power.get().value()/previousPower),"dB",null,
-                        "relative change between non-overlapping observation windows"));
+                if(seconds>0 && previousPower>0 && power.get().value()>0) {
+                    double change=10*Math.log10(power.get().value()/previousPower);
+                    measurements.add(new Measurement("power.window_change",change,"dB",null,
+                            "relative change between non-overlapping observation windows"));
+                    measurements.add(new Measurement("power.possible_transient",Math.abs(change)>=6?1:0,"flag",null,
+                            "absolute change at least 6 dB between sampled windows; fading, AGC, bursts or interference are possible; not a continuous-time event"));
+                }
             }
             if (!previousValid || previousId!=input.channelId() || previousGeneration!=data.generation()
                     || data.sampleRate()!=previousRate || data.firstInputIndex()<previousEnd

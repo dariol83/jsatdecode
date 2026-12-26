@@ -47,3 +47,13 @@ seeds 9600–9615, component standard deviation 1, same 100–3500 Hz search. Co
 windows returning candidates; every observed candidate must remain bounded and
 explicitly unvalidated. This characterises a limited false-candidate workload,
 not a statistical false-alarm guarantee.
+
+## Independent noise-only diagnostic (preregistered)
+
+64 further independent complex Gaussian windows, 8192 samples, seeds
+`13000..13063`, component standard deviation 1, 8192 samples/s and a
+100–3500 Hz search. Count windows reporting at least one candidate; candidates
+must remain inside the search range and explicitly unvalidated. This is a
+separate diagnostic set from the 16 windows used to adjust the local-floor
+threshold. The count estimates behavior only for this generator and is not a
+universal false-alarm guarantee or a complete P2-G03 gate.

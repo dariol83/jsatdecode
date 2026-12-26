@@ -10,6 +10,28 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Deterministic generated RF checks, not a real-capture qualification. */
 class PhaseTwoFeatureTest {
+    @Test void relativePowerJumpIsFlaggedOnlyAcrossValidWindows() {
+        int n=2048;float[] a=new float[n*2],b=new float[n*2];
+        for(int i=0;i<n;i++){double p=2*Math.PI*512*i/8192;a[2*i]=(float)Math.cos(p);a[2*i+1]=(float)Math.sin(p);b[2*i]=2*a[2*i];b[2*i+1]=2*a[2*i+1];}
+        var req=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        var first=new SignalFeatureFactory.Input(1,req,new SignalScannerFactory.ChannelData(a,0,0,0,8192,1,63,0));
+        var second=new SignalFeatureFactory.Input(1,req,new SignalScannerFactory.ChannelData(b,n,1_000_000_000L,0,8192,1,63,0));
+        var analyser=new QualityFeatureFactory().create();analyser.analyse(first);
+        assertEquals(1,measurement(analyser.analyse(second),"power.possible_transient"));
+        analyser.reset();
+        assertTrue(analyser.analyse(second).measurements().stream().noneMatch(m->m.id().equals("power.possible_transient")));
+    }
+    @Test void spectralEnergyShapeUsesSelectedPassband() {
+        int n=8192,rate=8192;float[] iq=new float[n*2];
+        for(int i=0;i<n;i++) { double a=2*Math.PI*512*i/rate,b=2*Math.PI*3000*i/rate;
+            iq[2*i]=(float)(Math.cos(a)+Math.cos(-a)+4*Math.cos(b));
+            iq[2*i+1]=(float)(Math.sin(a)+Math.sin(-a)+4*Math.sin(b)); }
+        var result=new SpectralFeatureFactory().create().analyse(input(iq,rate,2000));
+        assertTrue(Math.abs(measurement(result,"peak.offset"))<1000,"out-of-band tone selected as channel peak");
+        assertEquals(-512,measurement(result,"spectral_energy.p05_offset"),2);
+        assertEquals(512,measurement(result,"spectral_energy.p95_offset"),2);
+        assertEquals(1024,measurement(result,"spectral_energy.central_90_width"),4);
+    }
     @Test void displayedCorrelationUsesLinearNotWrappedSamples() {
         int n=2048;float[] iq=new float[n*2];var random=new Random(7743);double[] feature=new double[n];
         for(int i=0;i<n;i++)iq[2*i]=random.nextBoolean()?1:-1;
@@ -148,6 +170,7 @@ class PhaseTwoFeatureTest {
         assertEquals(0,measurement(result,"activity.partial_events"));
         assertEquals((512.0+1024)/2/rate,measurement(result,"activity.complete_duration.mean"),128.0/rate);
         assertEquals(1536.0/rate,measurement(result,"activity.inter_onset.mean"),128.0/rate);
+        assertEquals(1,measurement(result,"activity.inter_onset_windows.9_plus"));
         assertEquals(1,measurement(result,"activity.duration_windows.5_8"));
         assertEquals(1,measurement(result,"activity.duration_windows.9_plus"));
         // A burst touching the observation boundary is not reported as complete.

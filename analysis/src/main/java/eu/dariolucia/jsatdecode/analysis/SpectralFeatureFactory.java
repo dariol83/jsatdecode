@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Narrow spectral peaks and tentative symmetric relationships, relative to channel centre. */
 public final class SpectralFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.2", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.3", SPI_VERSION,
             512,8192,"A narrow spectral peak or symmetric pair does not establish a common transmitter or PM model"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -19,14 +19,18 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
         n=Math.min(n,8192); int start=x.size()-n; float[] iq=new float[n*2];
         for(int i=0;i<n;i++){iq[2*i]=x.i(start+i);iq[2*i+1]=x.q(start+i);}
         var psd=new PowerSpectrum(n,WindowFunction.HANN).analyse(new ComplexSampleBlock(iq,n,0,0,x.sampleRate()));
-        double[] sorted=new double[n];for(int i=0;i<n;i++)sorted[i]=psd.density(i);Arrays.sort(sorted);
-        double floor=sorted[n/2], spacing=x.sampleRate()/n; var peaks=new ArrayList<Integer>();
-        for(int i=1;i<n-1;i++)if(psd.density(i)>psd.density(i-1)&&psd.density(i)>psd.density(i+1)
+        double half=Math.min(input.channel().bandwidthHz(),x.sampleRate())/2;
+        double[] sorted=new double[n];int bandBins=0;
+        for(int i=0;i<n;i++)if(Math.abs(psd.frequencyOffset(i))<half)sorted[bandBins++]=psd.density(i);
+        Arrays.sort(sorted,0,bandBins);
+        double floor=bandBins==0?0:sorted[bandBins/2], spacing=x.sampleRate()/n; var peaks=new ArrayList<Integer>();
+        for(int i=1;i<n-1;i++)if(Math.abs(psd.frequencyOffset(i))<half && psd.density(i)>psd.density(i-1)&&psd.density(i)>psd.density(i+1)
                 && psd.density(i)>floor*10 && psd.density(i)>0)peaks.add(i);
         peaks.sort(Comparator.comparingDouble((Integer i)->psd.density(i)).reversed());
         if(peaks.size()>16)peaks.subList(16,peaks.size()).clear();
         var m=new ArrayList<Measurement>();
         m.addAll(FlatNoiseObservation.measure(psd,input.channel().bandwidthHz()));
+        addBandEnergyShape(psd,input.channel().bandwidthHz(),m);
         if(peaks.isEmpty() || !(floor>0))return new Result(descriptor().id(),"INCONCLUSIVE","No peak exceeds ten times the median spectral density; any noise estimate is conditional on its stated model",m,List.of());
         int carrier=peaks.getFirst();
         m.add(new Measurement("peak.offset",psd.frequencyOffset(carrier),"Hz",spacing,"strongest local FFT peak relative to channel centre"));
@@ -55,5 +59,21 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
     }
     private static double integratedPeak(PowerSpectrum.Result spectrum, int bin, double spacing) {
         return (spectrum.density(bin-1)+spectrum.density(bin)+spectrum.density(bin+1))*spacing;
+    }
+    private static void addBandEnergyShape(PowerSpectrum.Result spectrum,double bandwidth,List<Measurement> out) {
+        double half=Math.min(bandwidth,spectrum.sampleRate())/2, total=0;
+        int first=-1,last=-1;
+        for(int i=0;i<spectrum.size();i++)if(Math.abs(spectrum.frequencyOffset(i))<half) {
+            if(first<0)first=i;last=i;total+=spectrum.density(i);
+        }
+        if(first<0 || !(total>0) || !Double.isFinite(total))return;
+        double sum=0;int low=-1,high=-1;
+        for(int i=first;i<=last;i++) {sum+=spectrum.density(i);if(low<0 && sum>=.05*total)low=i;if(sum>=.95*total){high=i;break;}}
+        if(low<0 || high<0)return;
+        double resolution=spectrum.sampleRate()/spectrum.size();
+        String method="5% and 95% cumulative in-band Hann-periodogram power; includes noise and interference, not exact occupied bandwidth or symbol rate";
+        out.add(new Measurement("spectral_energy.p05_offset",spectrum.frequencyOffset(low),"Hz",resolution,method));
+        out.add(new Measurement("spectral_energy.p95_offset",spectrum.frequencyOffset(high),"Hz",resolution,method));
+        out.add(new Measurement("spectral_energy.central_90_width",spectrum.frequencyOffset(high)-spectrum.frequencyOffset(low),"Hz",2*resolution,method));
     }
 }
