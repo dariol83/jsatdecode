@@ -106,6 +106,7 @@ final class InspectorWindow extends JFrame {
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JTextArea channelFeatures = new JTextArea("Waiting for channel evidence", 8, 24);
     private final FrequencyDeviationPanel frequencyDeviation = new FrequencyDeviationPanel();
+    private final RateEvidencePanel rateEvidence = new RateEvidencePanel();
     private eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot displayedFeatures;
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
@@ -602,6 +603,7 @@ final class InspectorWindow extends JFrame {
         if (value == displayedFeatures && (value != null || channelFeatures.getText().equals("Waiting for channel evidence"))) return;
         displayedFeatures = value;
         frequencyDeviation.apply(value);
+        rateEvidence.apply(value);
         if (value == null) { channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
         var text = new StringBuilder();
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
@@ -611,7 +613,7 @@ final class InspectorWindow extends JFrame {
             text.append('\n').append(result.providerId()).append(" — ").append(result.status()).append('\n');
             if (!result.explanation().isBlank()) text.append(result.explanation()).append('\n');
             for (var measurement : result.measurements()) {
-                if (measurement.id().startsWith("frequency_deviation.bin.")) continue;
+                if (measurement.id().startsWith("frequency_deviation.bin.") || measurement.id().contains("_spectrum.plot.bin.")) continue;
                 text.append(measurement.id()).append(": ").append(String.format(java.util.Locale.ROOT, "%.5g", measurement.value()))
                         .append(' ').append(measurement.unit());
                 if (measurement.uncertainty() != null) text.append(" (resolution ±").append(String.format(java.util.Locale.ROOT, "%.3g", measurement.uncertainty())).append(')');
@@ -764,7 +766,8 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 15, new JLabel("RF evidence (experimental)"));
         fullRow(panel, 16, new JScrollPane(channelFeatures));
         fullRow(panel, 17, new JScrollPane(frequencyDeviation));
-        fullRow(panel, 18, exportFeatures);
+        fullRow(panel, 18, new JScrollPane(rateEvidence));
+        fullRow(panel, 19, exportFeatures);
         return panel;
     }
 

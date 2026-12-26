@@ -29,6 +29,26 @@ class PhaseTwoFeatureTest {
         var spectral=new SpectralFeatureFactory().create().analyse(in);
         assertEquals(512,measurement(spectral,"peak.offset"),2);
     }
+
+    @Test void flatGaussianNoiseEstimateIsConditionalAndRestrictedToPassband() {
+        int n=8192, rate=8192;float[] inside=new float[n*2], outside=new float[n*2];var random=new Random(40991);
+        for(int i=0;i<n;i++) {
+            double ni=.1*random.nextGaussian(),nq=.1*random.nextGaussian();
+            double a=2*Math.PI*256*i/rate,b=2*Math.PI*3000*i/rate;
+            inside[2*i]=(float)(.5*Math.cos(a)+ni);inside[2*i+1]=(float)(.5*Math.sin(a)+nq);
+            outside[2*i]=(float)(.5*Math.cos(b)+ni);outside[2*i+1]=(float)(.5*Math.sin(b)+nq);
+        }
+        var factory=new SpectralFeatureFactory();
+        var detected=factory.create().analyse(input(inside,rate,2000));
+        double expectedNoise=.02*1999/rate;
+        assertEquals(expectedNoise,measurement(detected,"noise.flat_gaussian.band_power"),expectedNoise*.15);
+        assertEquals(10*Math.log10(.25/expectedNoise),measurement(detected,"snr.if_flat_gaussian"),1.5);
+        assertTrue(detected.measurements().stream().filter(m->m.id().equals("snr.if_flat_gaussian"))
+                .allMatch(m->m.method().contains("model not verified") && m.method().contains("not validated SNR")));
+        var rejected=factory.create().analyse(input(outside,rate,2000));
+        assertTrue(rejected.measurements().stream().filter(m->m.id().equals("snr.if_flat_gaussian"))
+                .allMatch(m->m.value() < -8),rejected.toString());
+    }
     @Test void instantaneousFrequencyHistogramReflectsTwoFskLevels() {
         int n=4096, rate=8192;float[] iq=new float[n*2];double phase=0;
         for(int i=0;i<n;i++) { double frequency=(i/16)%2==0?1024:-1024; phase+=2*Math.PI*frequency/rate;
@@ -141,6 +161,9 @@ class PhaseTwoFeatureTest {
         var r2=new RateFeatureFactory().create().analyse(input(bpsk,rate,1024));
         assertTrue(r2.measurements().stream().filter(m->m.id().startsWith("phase_change_spectrum.candidate"))
                 .anyMatch(m->Math.abs(m.value()-symbol)<=1),r2.toString());
+        var plotted=r2.measurements().stream().filter(m->m.id().startsWith("phase_change_spectrum.plot.bin.")).toList();
+        assertEquals(32,plotted.size());
+        assertEquals(1,plotted.stream().mapToDouble(SignalFeatureFactory.Measurement::value).sum(),1e-12);
         assertEquals("CANDIDATE",r2.status());
     }
     @Test void rateSearchHonorsBoundsAndLabelsUnobservedAlternatives() {
@@ -201,6 +224,21 @@ class PhaseTwoFeatureTest {
         assertEquals(128,measurement(good,"sinusoidal_phase.model_frequency"),1,good.toString());
         var bad=factory.create().analyse(input(mismatch,rate,2000));
         assertTrue(bad.measurements().stream().noneMatch(m->m.id().equals("sinusoidal_phase.modulation_index")),bad.toString());
+    }
+
+    @Test void sinusoidalPhaseIndexTracksSeveralDepthsAndOffBinTones() {
+        int n=8192,rate=8192; double[] indices={.25,.7,1.2}, tones={96,128,257.3};
+        for(int k=0;k<indices.length;k++) {
+            float[] iq=new float[n*2];var random=new Random(73100+k);
+            for(int i=0;i<n;i++) {
+                double phase=2*Math.PI*512*i/rate+indices[k]*Math.sin(2*Math.PI*tones[k]*i/rate);
+                iq[2*i]=(float)(Math.cos(phase)+.0001*random.nextGaussian());
+                iq[2*i+1]=(float)(Math.sin(phase)+.0001*random.nextGaussian());
+            }
+            var result=new SpectralFeatureFactory().create().analyse(input(iq,rate,2000));
+            assertEquals(indices[k],measurement(result,"sinusoidal_phase.modulation_index"),
+                    Math.max(.1,indices[k]*.1),result.toString());
+        }
     }
 
     @Test void fusionRetainsAlternativesAndAbstainsWhenInputsAreMissing() {

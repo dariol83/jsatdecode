@@ -65,7 +65,13 @@ Current providers, their scope and limitations:
   power-of-two valid tail, median density and local peaks at least ten times the
   median. The strongest peak and a possible symmetric pair are relative to the
   channel centre; the reported spacing is not a symbol rate. Peaks may be
-  unrelated or interference. For separated narrow peaks, the centre-to-pair
+  unrelated or interference. A conditional in-band noise and SNR observation
+  uses the passband median periodogram divided by ln(2), then compares the
+  integrated excess to the inferred noise power. The estimate assumes flat
+  complex Gaussian noise with a noise-dominated median; the code does not
+  verify those conditions. A filled band, filtering, interference and short
+  windows can bias the result; it is not calibrated dBm or validated SNR.
+  For separated narrow peaks, the centre-to-pair
   ratio integrates three Hann bins per peak, without noise subtraction; it is
   not the power of wide sidebands and does not establish a common source. A
   sinusoidal phase-deviation estimate is reported only if constant-envelope,
@@ -90,7 +96,11 @@ Current providers, their scope and limitations:
   peaks receive a targeted one-sample conjugate delay-product cyclic analysis
   using rectangular windows of up to 1024 samples with 50% hop. The mean and
   spread of per-window normalized magnitudes are reported; overlapping windows
-  are not independent. This is dependent evidence, not a full SCF search. Bin spacing or
+  are not independent. This is dependent evidence, not a full SCF search.
+  The envelope- and phase-transition spectra also publish 32 measured,
+  search-band-normalised FFT power buckets each, for display alongside observed
+  peak markers. Bucketisation is a display reduction, not a precision estimate.
+  Bin spacing or
   lag-step resolution is reported. Harmonics, subharmonics, subcarriers and
   unrelated periodic components remain possible.
 - **N-th power lines:** FFT of normalized complex samples to powers 2, 4 and 8.

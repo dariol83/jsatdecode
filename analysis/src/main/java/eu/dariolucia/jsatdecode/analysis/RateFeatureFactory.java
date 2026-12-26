@@ -40,7 +40,8 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             if(candidates.size()==3)break;
         }
         for(int i=0;i<candidates.size();i++) cyclicObservation(x,start,n,candidates.get(i),i+1,out);
-        return new Result(descriptor().id(),out.isEmpty()?"INCONCLUSIVE":"CANDIDATE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
+        boolean hasCandidate=out.stream().anyMatch(m->m.id().contains("candidate."));
+        return new Result(descriptor().id(),hasCandidate?"CANDIDATE":"INCONCLUSIVE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }
     private static void cyclicObservation(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData x,
                                           int start,int n,double alpha,int rank,List<Measurement> out) {
@@ -73,6 +74,8 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         for(int i=0;i<n;i++)power[i]=re[i]*re[i]+im[i]*im[i];
         double[] sorted=Arrays.copyOfRange(power,1,n/2);Arrays.sort(sorted);double floor=sorted[sorted.length/2];
         double resolution=rate/n; var peaks=new ArrayList<Integer>();
+        if(name.equals("phase_change") || name.equals("envelope_change"))
+            addSpectrumPlot(power,resolution,minimum,maximum,name,out);
         for(int i=2;i<n/2-1 && i*resolution<=maximum;i++)if(i*resolution>=minimum && power[i]>power[i-1]&&power[i]>power[i+1]&&power[i]>Math.max(1e-20,floor*12))peaks.add(i);
         // A transition train often has equally strong harmonics; retain only
         // observed peaks and use their harmonic support for ordering.
@@ -96,5 +99,22 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         for(int harmonic=1;harmonic<=6 && harmonic*bin<power.length/2;harmonic++)
             score+=Math.max(0,power[harmonic*bin]-floor)/harmonic;
         return score;
+    }
+    private static void addSpectrumPlot(double[] power,double resolution,double minimum,double maximum,String name,List<Measurement> out) {
+        double lo=Math.max(minimum,resolution),hi=Math.min(maximum,(power.length/2-1)*resolution);
+        if(!(hi>lo))return;
+        double[] buckets=new double[32];double total=0;
+        for(int i=1;i<power.length/2;i++) {
+            double frequency=i*resolution;if(frequency<lo || frequency>hi)continue;
+            int bucket=Math.min(31,(int)((frequency-lo)/(hi-lo)*32));
+            buckets[bucket]+=power[i];total+=power[i];
+        }
+        if(!(total>0) || !Double.isFinite(total))return;
+        String prefix=name+"_spectrum.plot.";
+        String method="measured centred-feature FFT power summed into 32 frequency buckets, normalised within the plotted search interval";
+        out.add(new Measurement(prefix+"min",lo,"Hz",resolution,method));
+        out.add(new Measurement(prefix+"max",hi,"Hz",resolution,method));
+        for(int i=0;i<buckets.length;i++)out.add(new Measurement(prefix+"bin."+
+                String.format(java.util.Locale.ROOT,"%02d",i),buckets[i]/total,"fraction",null,method));
     }
 }

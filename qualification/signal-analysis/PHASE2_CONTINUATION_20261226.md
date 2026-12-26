@@ -110,3 +110,35 @@ order accuracy or the P2-G04 acceptance result.
   temporary proxy endpoint had changed. The proxy was refreshed and the full
   clean run above passed. The earlier exploratory rate failures and their fixes
   are recorded above, rather than counted as passing attempts.
+
+## Further continuation: conditional noise and rate plots
+
+Following `1f1abb2`, the spectral provider adds a conditional in-band noise
+estimate based on a Hann periodogram and its median divided by `ln(2)`. A
+positive excess over that model gives a model-dependent SNR observation. Every
+such result explicitly states that a flat complex Gaussian noise spectrum and
+noise-dominated median are assumptions which the analyser has not verified;
+filtering, occupancy and interference can invalidate them. It is not a
+calibrated hardware measurement. Synthetic tests compare the estimate with
+known noise plus an in-band tone and check that a strong out-of-band tone is
+excluded from the selected band. More validity and adverse-signal tests remain.
+
+The Inspector also displays the measured phase- and envelope-transition FFT
+spectra as 32 aggregated power buckets each across the configured rate range.
+Markers identify observed top candidates; bucket heights and markers do not
+establish a symbol rate. The phase-deviation model fixture now also tests three
+indices from 0.25 to 1.2 rad, including an off-bin modulation frequency. This
+is still a narrow single-tone model, not qualification for arbitrary PM.
+
+A focused `mvn test` invocation could not execute the Inspector reactor because
+its dependency-copy plugin requires upstream artifacts to have reached the
+package phase. The subsequent verification uses the appropriate `verify`
+lifecycle; the failed invocation is a build-command limitation, not a passing
+check.
+
+Verification of this further continuation: `mvn -pl inspector -am verify`
+passed with Java 25.0.2 and a virtual X display. Analysis ran 140 JUnit tests
+and Inspector 45, with no failures, errors or skips; the separate Inspector
+desktop smoke also passed. The paced scanner-on load checks reported analysis
+drops under this shared-host load; their passing assertions do not qualify
+Phase 2 performance or demonstrate no impact on acquisition.

@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Narrow spectral peaks and tentative symmetric relationships, relative to channel centre. */
 public final class SpectralFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.1", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.2", SPI_VERSION,
             512,8192,"A narrow spectral peak or symmetric pair does not establish a common transmitter or PM model"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -25,8 +25,10 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
                 && psd.density(i)>floor*10 && psd.density(i)>0)peaks.add(i);
         peaks.sort(Comparator.comparingDouble((Integer i)->psd.density(i)).reversed());
         if(peaks.size()>16)peaks.subList(16,peaks.size()).clear();
-        if(peaks.isEmpty() || !(floor>0))return new Result(descriptor().id(),"INCONCLUSIVE","No peak exceeds ten times the median spectral density",List.of(),List.of());
-        var m=new ArrayList<Measurement>(); int carrier=peaks.getFirst();
+        var m=new ArrayList<Measurement>();
+        m.addAll(FlatNoiseObservation.measure(psd,input.channel().bandwidthHz()));
+        if(peaks.isEmpty() || !(floor>0))return new Result(descriptor().id(),"INCONCLUSIVE","No peak exceeds ten times the median spectral density; any noise estimate is conditional on its stated model",m,List.of());
+        int carrier=peaks.getFirst();
         m.add(new Measurement("peak.offset",psd.frequencyOffset(carrier),"Hz",spacing,"strongest local FFT peak relative to channel centre"));
         m.add(new Measurement("peak.to_median",10*Math.log10(psd.density(carrier)/floor),"dB",null,"peak density / median; not calibrated SNR"));
         for(int a=1;a<peaks.size();a++) for(int b=a+1;b<peaks.size();b++) {

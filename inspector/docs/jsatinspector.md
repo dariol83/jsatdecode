@@ -136,7 +136,9 @@ transients identified in the metadata; this export is independent of the main
 IQ recorder. **RF evidence (experimental)** displays bounded sampled measurements and tentative
 modulation/rate alternatives for the open channel. These are not decoded bits or
 validated waveform identities. The phase-step frequency plot displays measured
-histogram bins, not a symbol constellation. **Export RF evidence...** saves the current window's
+histogram bins, not a symbol constellation. A second plot shows measured phase-
+and envelope-transition spectral power across the selected rate-search range;
+markers indicate the highest-ranked observed peaks, not validated symbol rates. **Export RF evidence...** saves the current window's
 provenance and results as non-overwriting JSON. See the [RF feature notes](../../analysis/docs/phase2_rf_features.md)
 for methods, limits and remaining Phase 2 work. Analysis drops are shown separately from source and recorder
 diagnostics. See [analysis notes](../../analysis/README.md) for current limits.
