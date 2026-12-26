@@ -86,12 +86,25 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             if(value/2>=minimum)out.add(new Measurement(id+".half_interpretation",value/2,"Hz",resolution/2,"unconfirmed half-rate interpretation, not a separately observed peak"));
             if(value*2<=maximum)out.add(new Measurement(id+".double_interpretation",value*2,"Hz",resolution*2,"unconfirmed double-rate interpretation, not a separately observed peak"));
         }
-        for(int i=0;i<n;i++){re[i]=power[i];im[i]=0;}fft.inverse(re,im);
-        if(re[0]>0){var lags=new ArrayList<Integer>();for(int lag=2;lag<Math.min(n/4,2048)-1;lag++)
-                if(rate/lag>=minimum && rate/lag<=maximum&&re[lag]>re[lag-1]&&re[lag]>re[lag+1]&&re[lag]/re[0]>.2)lags.add(lag);
-            lags.sort(Comparator.comparingDouble((Integer i)->re[i]).reversed());
+        // Zero-padding before correlation prevents end-to-start wraparound.
+        double[] linearRe=new double[2*n],linearIm=new double[2*n];
+        for(int i=0;i<n;i++)linearRe[i]=series[i]-mean;
+        var linearFft=new ComplexFft(2*n);linearFft.forward(linearRe,linearIm);
+        for(int i=0;i<2*n;i++){linearRe[i]=linearRe[i]*linearRe[i]+linearIm[i]*linearIm[i];linearIm[i]=0;}
+        linearFft.inverse(linearRe,linearIm);
+        final double[] correlation=linearRe;
+        if(name.equals("phase_change") && correlation[0]>0) {
+            int maxLag=Math.min(n/4,2048)-2;
+            out.add(new Measurement("phase_change_autocorrelation.plot.max_lag",maxLag,"samples",1.0,"linear correlation, zero padded; uniformly sampled lags"));
+            for(int i=0;i<32;i++) {int lag=1+(maxLag-1)*i/31;
+                out.add(new Measurement("phase_change_autocorrelation.plot.bin."+String.format(java.util.Locale.ROOT,"%02d",i),
+                        correlation[lag]/correlation[0],"ratio",null,"linear correlation at lag "+lag+" samples, normalised by lag-zero energy"));}
+        }
+        if(correlation[0]>0){var lags=new ArrayList<Integer>();for(int lag=2;lag<Math.min(n/4,2048)-1;lag++)
+                if(rate/lag>=minimum && rate/lag<=maximum&&correlation[lag]>correlation[lag-1]&&correlation[lag]>correlation[lag+1]&&correlation[lag]/correlation[0]>.2)lags.add(lag);
+            lags.sort(Comparator.comparingDouble((Integer i)->correlation[i]).reversed());
             for(int k=0;k<Math.min(3,lags.size());k++){int lag=lags.get(k);out.add(new Measurement(name+"_autocorrelation.candidate."+(k+1),rate/lag,"Hz",rate/(lag*(lag+1.0)),
-                    "circular autocorrelation lag="+lag+"; multiples and submultiples remain possible"));}}
+                    "linear autocorrelation lag="+lag+"; multiples and submultiples remain possible"));}}
         return peaks.isEmpty()?0:peaks.getFirst()*resolution;
     }
     private static double harmonicScore(double[] power,double floor,int bin) {

@@ -83,7 +83,7 @@ Current providers, their scope and limitations:
   single-tone PM and an equivalent sinusoidal FM phase trajectory are not
   physically distinguishable by this fit; arbitrary PM and composite signals
   are outside this model.
-- **Rate candidates:** spectra and circular autocorrelation of centred squared
+- **Rate candidates:** spectra and zero-padded linear autocorrelation of centred squared
   envelope, absolute successive squared-envelope differences, and CFO-centred
   phase-change energy, with peak-to-median screening. Transition analysis is
   skipped when its mean is at most 1e-6 of mean squared-envelope power, avoiding
@@ -100,7 +100,8 @@ Current providers, their scope and limitations:
   The envelope- and phase-transition spectra also publish 32 measured,
   search-band-normalised FFT power buckets each, for display alongside observed
   peak markers. Bucketisation is a display reduction, not a precision estimate.
-  Bin spacing or
+  The correlation view samples 32 uniformly spaced lags; peaks between the
+  displayed points may be missed. Bin spacing or
   lag-step resolution is reported. Harmonics, subharmonics, subcarriers and
   unrelated periodic components remain possible.
 - **N-th power lines:** FFT of normalized complex samples to powers 2, 4 and 8.

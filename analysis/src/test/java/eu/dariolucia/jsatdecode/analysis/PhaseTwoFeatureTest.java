@@ -10,6 +10,18 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Deterministic generated RF checks, not a real-capture qualification. */
 class PhaseTwoFeatureTest {
+    @Test void displayedCorrelationUsesLinearNotWrappedSamples() {
+        int n=2048;float[] iq=new float[n*2];var random=new Random(7743);double[] feature=new double[n];
+        for(int i=0;i<n;i++)iq[2*i]=random.nextBoolean()?1:-1;
+        double meanProduct=0;for(int i=1;i<n;i++)meanProduct+=iq[2*i]*iq[2*i-2];
+        double direction=meanProduct>=0?1:-1;
+        for(int i=1;i<n;i++)feature[i]=1-direction*iq[2*i]*iq[2*i-2];
+        double mean=java.util.Arrays.stream(feature).average().orElseThrow(),zero=0,lag=0;
+        for(int i=0;i<n;i++){double a=feature[i]-mean;zero+=a*a;if(i>0)lag+=a*(feature[i-1]-mean);}
+        var result=new RateFeatureFactory().create().analyse(input(iq,8192,3000));
+        assertEquals(lag/zero,measurement(result,"phase_change_autocorrelation.plot.bin.00"),1e-10);
+        assertEquals(32,result.measurements().stream().filter(m->m.id().startsWith("phase_change_autocorrelation.plot.bin.")).count());
+    }
     private static SignalFeatureFactory.Input input(float[] iq, double rate, double bandwidth) {
         return new SignalFeatureFactory.Input(1, new SignalScannerFactory.ChannelRequest(0, bandwidth, 1, 127, iq.length/2),
                 new SignalScannerFactory.ChannelData(iq, 0, 0, 0, rate, 1, 63, 0));

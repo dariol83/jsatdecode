@@ -167,3 +167,22 @@ not independent validation or qualification of the ranking changes.
 Verification of the weak-signal change: `mvn -pl analysis -am verify` passed
 on Java 25.0.2; the analysis module ran 141 JUnit tests without failures,
 errors or skips. This software regression run does not close P2-G04.
+
+## Further continuation: linear correlation and lag view
+
+Rate-feature autocorrelation uses a zero-padded FFT to obtain linear rather
+than circular correlation, avoiding artificial end-to-start products. The
+Inspector displays 32 measured samples of the phase-change autocorrelation as
+a function of lag. This is a reduced view: peaks between plotted samples can be
+missed, and a correlation peak is not a validated symbol rate. A synthetic
+regression compares the displayed first-lag value with direct time-domain
+correlation. The bounded feature result limit was raised from 128 to 192
+measurements to accommodate the plotted lag samples. Broader rate-estimator
+families and the full P2-G03 fixture and real-capture qualification remain open.
+The first regression run failed because the new test's reference omitted
+carrier-direction centering; the test reference was corrected.
+
+Verification: `mvn -pl inspector -am verify` passed under Java 25.0.2 with a
+virtual X display. Analysis ran 142 JUnit tests and Inspector ran 46, without
+failures, errors or skips. The shared-host paced-load scanner-on checks reported
+analysis drops, so this run does not qualify performance or acquisition impact.

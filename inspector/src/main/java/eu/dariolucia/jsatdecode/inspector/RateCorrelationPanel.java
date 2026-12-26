@@ -1,0 +1,48 @@
+package eu.dariolucia.jsatdecode.inspector;
+
+import eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory;
+import java.awt.Color;
+import java.awt.Dimension;
+import java.awt.Graphics;
+import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
+
+/** Display of measured, uniformly sampled linear phase-change correlation. */
+final class RateCorrelationPanel extends JPanel {
+    private double[] values;
+    private double maxLag;
+    RateCorrelationPanel() {
+        setPreferredSize(new Dimension(275,140));setMinimumSize(new Dimension(240,140));
+        setToolTipText("Linear correlation of the phase-change feature. Thirty-two sampled lags; peaks between samples are not shown.");
+    }
+    void apply(SignalFeatureFactory.Snapshot snapshot) {
+        if(!SwingUtilities.isEventDispatchThread())throw new IllegalStateException("EDT required");
+        values=null;maxLag=0;
+        if(snapshot!=null)for(var result:snapshot.results())if(result.providerId().equals("jsatdecode.rf.rate")) {
+            double[] data=new double[32];boolean[] seen=new boolean[32];int count=0;double max=0;
+            for(var m:result.measurements()) {
+                if(m.id().equals("phase_change_autocorrelation.plot.max_lag"))max=m.value();
+                String prefix="phase_change_autocorrelation.plot.bin.";
+                if(m.id().startsWith(prefix))try {
+                    int i=Integer.parseInt(m.id().substring(prefix.length()));
+                    if(i>=0&&i<32&&!seen[i]&&Math.abs(m.value())<=1.00001){data[i]=m.value();seen[i]=true;count++;}
+                } catch(NumberFormatException ignored) { }
+            }
+            if(count==32&&max>1){values=data;maxLag=max;}
+        }
+        repaint();
+    }
+    @Override protected void paintComponent(Graphics g) {
+        super.paintComponent(g);int left=42,top=25,width=getWidth()-56,height=getHeight()-50;
+        if(width<=0||height<=0)return;
+        g.setColor(Color.DARK_GRAY);g.drawString("Phase-change correlation",left,16);
+        if(values==null){g.drawString("Waiting for correlation data",left,top+height/2);return;}
+        g.setColor(Color.LIGHT_GRAY);g.drawRect(left,top,width,height);g.drawLine(left,top+height/2,left+width,top+height/2);
+        g.setColor(new Color(0,105,155));
+        for(int i=1;i<32;i++)g.drawLine(left+(i-1)*width/31,top+height/2-(int)(values[i-1]*height/2),
+                left+i*width/31,top+height/2-(int)(values[i]*height/2));
+        g.setColor(Color.DARK_GRAY);g.drawString("1",left,top+height+15);
+        String end=String.format(java.util.Locale.ROOT,"%.0f samples",maxLag);
+        g.drawString(end,left+width-g.getFontMetrics().stringWidth(end),top+height+15);
+    }
+}

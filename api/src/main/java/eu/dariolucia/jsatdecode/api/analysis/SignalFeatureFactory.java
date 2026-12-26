@@ -79,7 +79,7 @@ public interface SignalFeatureFactory {
         public Result {
             Objects.requireNonNull(providerId); Objects.requireNonNull(providerVersion); Objects.requireNonNull(status); Objects.requireNonNull(explanation);
             measurements = List.copyOf(measurements); hypotheses = List.copyOf(hypotheses);
-            if (measurements.size() > 128 || hypotheses.size() > 32) throw new IllegalArgumentException("Feature result too large");
+            if (measurements.size() > 192 || hypotheses.size() > 32) throw new IllegalArgumentException("Feature result too large");
         }
         /** Creates a result whose version will be supplied by the owning engine. */
         public Result(String providerId, String status, String explanation, List<Measurement> measurements, List<Hypothesis> hypotheses) {
