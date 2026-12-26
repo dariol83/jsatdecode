@@ -9,9 +9,41 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.3", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.4", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
-    @Override public Analyser create() { return this::analyse; }
+    @Override public Analyser create() { return new RateAnalyser(); }
+    private final class RateAnalyser implements Analyser {
+        private final double[] recent=new double[8];
+        private int count;
+        private long channel=-1,generation=-1,revision=-1,end,time;
+        private double sampleRate;
+        private eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest request;
+        @Override public void reset() {count=0;channel=-1;}
+        @Override public Result analyse(Input input) {
+            var result=RateFeatureFactory.this.analyse(input);var data=input.samples();
+            var peak=result.measurements().stream().filter(m->m.id().equals("phase_change_spectrum.candidate.1")).findFirst();
+            if(peak.isEmpty()){reset();return result;}
+            if(channel!=input.channelId() || generation!=data.generation() || revision!=input.configurationRevision()
+                    || sampleRate!=data.sampleRate() || !input.channel().equals(request)
+                    || data.firstInputIndex()<end || data.timestampNanos()<=time)count=0;
+            try {end=Math.addExact(data.firstInputIndex(),Math.multiplyExact((long)data.size(),data.decimation()));}
+            catch(ArithmeticException overflow){reset();return result;}
+            channel=input.channelId();generation=data.generation();revision=input.configurationRevision();sampleRate=data.sampleRate();request=input.channel();time=data.timestampNanos();
+            if(count==recent.length){System.arraycopy(recent,1,recent,0,recent.length-1);count--;}
+            recent[count++]=peak.get().value();
+            if(count<3)return result;
+            double mean=0;for(int i=0;i<count;i++)mean+=recent[i];mean/=count;
+            double variance=0,min=Double.POSITIVE_INFINITY,max=0;
+            for(int i=0;i<count;i++){double d=recent[i]-mean;variance+=d*d;min=Math.min(min,recent[i]);max=Math.max(max,recent[i]);}
+            var measurements=new ArrayList<>(result.measurements());
+            String method="rank-one phase-change spectral candidates from non-overlapping same-generation windows; harmonics and unrelated periodic signals remain possible";
+            measurements.add(new Measurement("phase_change_spectrum.repeatability.windows",count,"count",null,method));
+            measurements.add(new Measurement("phase_change_spectrum.repeatability.mean",mean,"Hz",null,method));
+            measurements.add(new Measurement("phase_change_spectrum.repeatability.std",Math.sqrt(variance/count),"Hz",null,"population standard deviation; not a confidence interval; "+method));
+            measurements.add(new Measurement("phase_change_spectrum.repeatability.range",max-min,"Hz",null,method));
+            return new Result(result.providerId(),result.status(),result.explanation(),measurements,result.hypotheses());
+        }
+    }
     private Result analyse(Input input) {
         var x=input.samples(); int n=Math.min(8192,Integer.highestOneBit(x.size()-x.transientSamples()));
         if(n<1024)return new Result(descriptor().id(),"INSUFFICIENT","Need 1024 valid samples",List.of(),List.of());

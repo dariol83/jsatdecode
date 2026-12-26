@@ -120,7 +120,12 @@ Current providers, their scope and limitations:
   The correlation view samples 32 uniformly spaced lags; peaks between the
   displayed points may be missed. Bin spacing or
   lag-step resolution is reported. Harmonics, subharmonics, subcarriers and
-  unrelated periodic components remain possible.
+  unrelated periodic components remain possible. For three to eight ordered,
+  non-overlapping windows with the same channel, request, sample rate,
+  generation and configuration revision, the provider also reports the mean,
+  standard deviation and range of the rank-one phase-change spectral candidate.
+  This is measured repeatability of that candidate, not confirmation of a
+  symbol rate; harmonics can change rank between windows.
 - **N-th power lines:** FFT of normalized complex samples to powers 2, 4 and 8.
   The displayed carrier residue is ambiguous modulo sample-rate/order; it is
   not an unwrapped carrier estimate or proof of PSK order. A line's fraction

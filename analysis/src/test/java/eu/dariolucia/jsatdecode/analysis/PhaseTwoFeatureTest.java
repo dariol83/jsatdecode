@@ -10,6 +10,32 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Deterministic generated RF checks, not a real-capture qualification. */
 class PhaseTwoFeatureTest {
+    @Test void rateRepeatabilityUsesOnlySeparateSameConfigurationWindows() {
+        int n=8192,rate=8192;float[] iq=new float[n*2];var random=new Random(5119);int bit=1;
+        for(int i=0;i<n;i++){if(i%16==0)bit=random.nextBoolean()?1:-1;iq[2*i]=bit;}
+        var request=new SignalScannerFactory.ChannelRequest(0,1024,1,127,n);
+        var analyser=new RateFeatureFactory().create();SignalFeatureFactory.Result result=null;
+        for(int i=0;i<3;i++) {
+            var data=new SignalScannerFactory.ChannelData(iq,(long)i*n,(long)i*1_000_000_000L,0,rate,1,63,0);
+            result=analyser.analyse(new SignalFeatureFactory.Input(1,request,data));
+        }
+        assertEquals(3,measurement(result,"phase_change_spectrum.repeatability.windows"));
+        assertEquals(0,measurement(result,"phase_change_spectrum.repeatability.std"),1e-12);
+        var changed=new SignalScannerFactory.ChannelData(iq,3L*n,3_000_000_000L,0,rate,1,63,0);
+        var revision=new SignalFeatureFactory.Input(1,request,changed,SignalFeatureFactory.RateSearch.automatic(),1);
+        assertTrue(analyser.analyse(revision).measurements().stream()
+                .noneMatch(m->m.id().equals("phase_change_spectrum.repeatability.windows")));
+        var overlap=new SignalScannerFactory.ChannelData(iq,2L*n,4_000_000_000L,0,rate,1,63,0);
+        var overlappingInput=new SignalFeatureFactory.Input(1,request,overlap,SignalFeatureFactory.RateSearch.automatic(),1);
+        assertTrue(analyser.analyse(overlappingInput).measurements().stream()
+                .noneMatch(m->m.id().equals("phase_change_spectrum.repeatability.windows")));
+        var afterOverlap=new SignalScannerFactory.ChannelData(iq,5L*n,5_000_000_000L,0,rate,1,63,0);
+        assertTrue(analyser.analyse(new SignalFeatureFactory.Input(1,request,afterOverlap,SignalFeatureFactory.RateSearch.automatic(),1)).measurements().stream()
+                .noneMatch(m->m.id().equals("phase_change_spectrum.repeatability.windows")));
+        analyser.reset();
+        assertTrue(analyser.analyse(overlappingInput).measurements().stream()
+                .noneMatch(m->m.id().equals("phase_change_spectrum.repeatability.windows")));
+    }
     @Test void relativePowerJumpIsFlaggedOnlyAcrossValidWindows() {
         int n=2048;float[] a=new float[n*2],b=new float[n*2];
         for(int i=0;i<n;i++){double p=2*Math.PI*512*i/8192;a[2*i]=(float)Math.cos(p);a[2*i+1]=(float)Math.sin(p);b[2*i]=2*a[2*i];b[2*i+1]=2*a[2*i+1];}

@@ -401,3 +401,23 @@ Verification of the retained threshold and preregistered sweep:
 JUnit tests, without failures, errors or skips. The generated sweep CSV matched
 the stored result exactly. The whole reactor and hardware were not rerun for
 this diagnostic-only continuation.
+
+## Further continuation: rate candidate repeatability
+
+The rate provider now retains up to eight rank-one phase-change spectral
+candidates from ordered, non-overlapping windows with the same channel, request,
+sample rate, generation and configuration revision. From three such windows
+it reports the mean, population standard deviation and range of those measured
+candidates. This is repeatability of a particular ranked observation, not
+validation of a fundamental: harmonics or unrelated periodic signals may be
+selected. Missing candidates, overlap, reversed time, channel changes and
+configuration changes reset the history. The sampled-window architecture can
+leave too few non-overlapping windows to produce these statistics.
+
+The synthetic regression exercises repeated windows, configuration revision,
+overlap and reset; it uses repeated deterministic IQ and does not qualify
+repeatability across independent real signals or SNRs. `mvn -o -pl analysis -am
+verify` passed with Java 25.0.2: 163 analysis JUnit tests, no failures, errors
+or skips. The full Inspector reactor and hardware were not rerun for this
+provider-only change. Other Phase 2 implementation and qualification gaps listed
+above remain open.
