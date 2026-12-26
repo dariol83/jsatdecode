@@ -110,8 +110,11 @@ the current one. The provider checks its filter and frequency-span constraints
 and reports rejected requests. The channel details are shown on separate rows (identity, offset, passband,
 channel rate, relative power, continuity generation and sampled occupancy) —
 not evidence of signal identity or continuous source reception.
-**Change channel...** modifies the open channel's offset and passband in one
-dialog. The extracted spectrum appears in the sidebar, relative to the
+**Change channel...** modifies the open channel's offset, passband and rate-search
+interval in one dialog. The open dialog offers the same rate-search fields: zero
+selects the automatic limit, while explicit bounds must fit the channel passband
+and output Nyquist. Changing the interval invalidates prior RF evidence; these
+settings are currently session-only. The extracted spectrum appears in the sidebar, relative to the
 channel centre; its dB values are uncalibrated. Its horizontal span is the requested
 full passband, while the actual FFT-bin resolution still depends on the channel
 sample rate. It waits for a complete window of non-transient samples. The channel plot keeps a minimum width and scrolls
@@ -132,7 +135,8 @@ files are not overwritten. The history is bounded and may contain startup
 transients identified in the metadata; this export is independent of the main
 IQ recorder. **RF evidence (experimental)** displays bounded sampled measurements and tentative
 modulation/rate alternatives for the open channel. These are not decoded bits or
-validated waveform identities. **Export RF evidence...** saves the current window's
+validated waveform identities. The phase-step frequency plot displays measured
+histogram bins, not a symbol constellation. **Export RF evidence...** saves the current window's
 provenance and results as non-overwriting JSON. See the [RF feature notes](../../analysis/docs/phase2_rf_features.md)
 for methods, limits and remaining Phase 2 work. Analysis drops are shown separately from source and recorder
 diagnostics. See [analysis notes](../../analysis/README.md) for current limits.

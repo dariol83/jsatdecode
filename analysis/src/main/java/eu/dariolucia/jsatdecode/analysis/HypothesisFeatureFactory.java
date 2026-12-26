@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Combines same-window measurements without calibrated confidence claims. */
 public final class HypothesisFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.0", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.1", SPI_VERSION,
             512,8192,"Untimed moment/line heuristics do not validate waveform order, coding or protocol"); }
     @Override public Analyser create() { return new Combiner(); }
     private final class Combiner implements FusionAnalyser {
@@ -25,11 +25,16 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             if(cv<.03 && coherence>.9999) {
                 h.add(new Hypothesis("CW","CANDIDATE","Strong peak with nearly constant amplitude and phase increment; narrow FM or other signals remain possible"));
             } else if(cv<.30) {
-                if(p2!=null && p2>20)h.add(new Hypothesis("BPSK","CANDIDATE","Second-power spectral line; CW, FSK, interference and other alternatives remain possible"));
-                if(p4!=null && p4>20)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE","Fourth-power spectral line; timing and phase recovery are unavailable"));
-                if(p8!=null && p8>20)h.add(new Hypothesis("8PSK","ALTERNATIVE","Eighth-power spectral line may also arise from lower-order PSK or interference"));
-                if(p2==null || p4==null || p8==null)h.add(new Hypothesis("PSK family","ALTERNATIVE", "A missing or unobserved power line is not evidence against PSK"));
-                h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
+                boolean frequencyLevels=separatedFrequencyPeaks(evidence);
+                if(frequencyLevels)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","CANDIDATE",
+                        "Separated instantaneous-frequency concentrations; phase modulation, interference and other alternatives remain possible"));
+                boolean second=strongLine(evidence,p2,2), fourth=strongLine(evidence,p4,4), eighth=strongLine(evidence,p8,8);
+                if(second)h.add(new Hypothesis("BPSK","CANDIDATE","Second-power spectral line; CW, FSK, interference and other alternatives remain possible"));
+                if(fourth)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE","Fourth-power spectral line; timing and phase recovery are unavailable"));
+                if(eighth)h.add(new Hypothesis("8PSK","ALTERNATIVE","Eighth-power spectral line may also arise from lower-order PSK or interference"));
+                if(p2==null || p4==null || p8==null || !(second || fourth || eighth))
+                    h.add(new Hypothesis("PSK family","ALTERNATIVE", "A missing or weak power line is not evidence against PSK"));
+                if(!frequencyLevels)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
                 if(value(evidence,"symmetric_pair.spacing")!=null)h.add(new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE","A tentative symmetric pair is compatible but is not evidence of a shared transmitter by itself"));
             } else {
                 h.add(new Hypothesis("ASK/OOK, QAM, AM or fading","CANDIDATE","Amplitude variation is compatible with several families and with noise or interference"));
@@ -39,6 +44,25 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
         private Double value(List<Result> results,String id) {
             for(var result:results)for(var measurement:result.measurements())if(measurement.id().equals(id))return measurement.value();
             return null;
+        }
+        private boolean strongLine(List<Result> evidence,Double peak,int order) {
+            Double fraction=value(evidence,"power"+order+".peak_fraction");
+            // Older third-party observations may lack this optional measurement.
+            return peak!=null && peak>20 && (fraction==null || fraction>=.10);
+        }
+        private boolean separatedFrequencyPeaks(List<Result> evidence) {
+            double[] bins=new double[64]; int count=0;
+            for(int i=0;i<bins.length;i++) {
+                Double v=value(evidence,"frequency_deviation.bin."+String.format(java.util.Locale.ROOT,"%02d",i));
+                if(v!=null){bins[i]=v;count++;}
+            }
+            if(count!=64) return false;
+            // Three-bin smoothing tolerates samples lying on bin boundaries.
+            double[] smooth=new double[64];
+            for(int i=1;i<63;i++) smooth[i]=bins[i-1]+bins[i]+bins[i+1];
+            for(int i=2;i<61;i++) if(smooth[i]>=.12 && smooth[i]>smooth[i-1] && smooth[i]>=smooth[i+1])
+                for(int j=i+3;j<62;j++) if(smooth[j]>=.12 && smooth[j]>smooth[j-1] && smooth[j]>=smooth[j+1]) return true;
+            return false;
         }
     }
 }

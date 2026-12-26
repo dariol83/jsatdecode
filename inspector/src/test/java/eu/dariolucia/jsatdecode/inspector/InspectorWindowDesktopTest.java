@@ -154,7 +154,8 @@ public final class InspectorWindowDesktopTest {
                         "Scanner selection did not survive an update");
                 openCandidateChannel(window);
                 check(actions.selectedCandidates.equals(List.of(selectedId)) && actions.selectedBandwidth == 600
-                                && actions.selectedHold == 0,
+                                && actions.selectedHold == 0 && actions.selectedRateSearch.equals(
+                                        new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(100, 300)),
                         "Candidate selection, bandwidth or hold did not reach the channel action");
                 button(window, "Stop scanner").doClick();
                 check(actions.scannerStops == 1, "Scanner stop action missing");
@@ -178,6 +179,22 @@ public final class InspectorWindowDesktopTest {
                         "Channel plot is not in a scroll pane and can be squeezed to zero width");
                 check(!sensitivity.isEnabled(), "Sensitivity spinner enabled with an active channel");
                 check(window.selectedChannelId() == 11, "Active channel ID did not reach the spectrum preview");
+                var evidence = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot(
+                        11, 0, 0, 0, 2000, 128, 0, 0, List.of());
+                window.displayFeatures(evidence);
+                check(button(window, "Export RF evidence...").isEnabled(), "Current evidence not exportable");
+                var newSearch = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(100, 300);
+                window.setRateSearch(newSearch);
+                check(!button(window, "Export RF evidence...").isEnabled(), "Old evidence survived rate change");
+                window.displayFeatures(evidence);
+                check(!button(window, "Export RF evidence...").isEnabled(), "Old rate evidence accepted");
+                window.setRateSearch(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic());
+                window.displayFeatures(evidence);
+                window.displayChannels(List.of(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelStatus(
+                        11, channelRequest, 2000, 128, 128, 1, 0.25)));
+                check(!button(window, "Export RF evidence...").isEnabled(), "Old evidence survived channel generation change");
+                window.displayChannels(List.of(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelStatus(
+                        11, channelRequest, 2000, 128, 128, 0, 0.25)));
                 double[] channelPower = new double[1024];
                 channelPower[512] = 1;
                 window.displayChannelSpectrum(new eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelSpectrum(
@@ -185,7 +202,8 @@ public final class InspectorWindowDesktopTest {
                 button(window, "Reset selected channel").doClick();
                 check(actions.resetChannel == 11, "Selected channel reset action missing");
                 editChannel(window, "1500", "800");
-                check(actions.reconfiguredChannel == 11 && actions.reconfiguredOffset == 1500 && actions.reconfiguredBandwidth == 800,
+                check(actions.reconfiguredChannel == 11 && actions.reconfiguredOffset == 1500 && actions.reconfiguredBandwidth == 800
+                                && actions.reconfiguredRateSearch.equals(new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(120, 350)),
                         "Channel reconfigure action, offset or bandwidth missing");
                 check(button(window, "Stop selected channel").isEnabled(), "Channel stop disabled while active");
                 button(window, "Stop selected channel").doClick();
@@ -355,6 +373,8 @@ public final class InspectorWindowDesktopTest {
                         .map(JTextField.class::cast).toList();
                 fields.get(0).setText(offset);
                 fields.get(1).setText(bandwidth);
+                fields.stream().filter(f -> "rate-min-hz".equals(f.getName())).findFirst().orElseThrow().setText("120");
+                fields.stream().filter(f -> "rate-max-hz".equals(f.getName())).findFirst().orElseThrow().setText("350");
                 button(dialog, "OK").doClick();
             } catch (Throwable e) { failure.set(e); dialog.dispose(); }
         });
@@ -378,6 +398,10 @@ public final class InspectorWindowDesktopTest {
                 table.setRowSelectionInterval(0, 0);
                 check(table.editCellAt(0, 1), "Bandwidth cell did not enter edit mode");
                 ((JTextField) table.getEditorComponent()).setText("600");
+                descendants(dialog).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+                        .filter(f -> "rate-min-hz".equals(f.getName())).findFirst().orElseThrow().setText("100");
+                descendants(dialog).stream().filter(JTextField.class::isInstance).map(JTextField.class::cast)
+                        .filter(f -> "rate-max-hz".equals(f.getName())).findFirst().orElseThrow().setText("300");
                 button(dialog, "OK").doClick();
             } catch (Throwable e) { failure.set(e); dialog.dispose(); }
         });
@@ -418,6 +442,7 @@ public final class InspectorWindowDesktopTest {
         double reconfiguredOffset, reconfiguredBandwidth;
         List<Long> selectedCandidates = List.of();
         double selectedBandwidth;
+        eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch selectedRateSearch, reconfiguredRateSearch;
         int selectedHold;
         InspectorSettings connectedSettings, fftSettings, recordedSettings, closedSettings;
         eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ScannerSettings scannerSettings;
@@ -442,10 +467,18 @@ public final class InspectorWindowDesktopTest {
         @Override public void openCandidateChannels(List<Long> ids, List<Double> offsets, double bandwidth, int hold) {
             selectedCandidates = ids; selectedBandwidth = bandwidth; selectedHold = hold;
         }
+        @Override public void openCandidateChannels(List<Long> ids, List<Double> offsets, double bandwidth, int hold,
+                                                     eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search) {
+            selectedRateSearch = search; openCandidateChannels(ids, offsets, bandwidth, hold);
+        }
         @Override public void closeChannel(long id) { stoppedChannel = id; }
         @Override public void resetChannel(long id) { resetChannel = id; }
         @Override public void reconfigureChannel(long id, double offsetHz, double bandwidthHz) {
             reconfiguredChannel = id; reconfiguredOffset = offsetHz; reconfiguredBandwidth = bandwidthHz;
+        }
+        @Override public void reconfigureChannel(long id, double offsetHz, double bandwidthHz,
+                                                 eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search) {
+            reconfiguredRateSearch = search; reconfigureChannel(id, offsetHz, bandwidthHz);
         }
         @Override
         public void close(InspectorSettings settings) { closedSettings = settings; }

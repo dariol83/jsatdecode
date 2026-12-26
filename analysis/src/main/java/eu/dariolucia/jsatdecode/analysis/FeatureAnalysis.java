@@ -51,13 +51,14 @@ final class FeatureAnalysis implements AutoCloseable {
                 try { providers.add(new Entry(entry.getValue().descriptor(), entry.getValue().create())); }
                 catch (RuntimeException e) { issues.add(issue(entry.getKey(), e.toString())); }
             });
-            long lastId = -1, lastGeneration = -1;
+            long lastId = -1, lastGeneration = -1, lastConfigurationRevision = -1;
             while (!closed) {
                 var input = pending.getAndSet(null);
                 if (input == null) { LockSupport.parkNanos(100_000_000L); continue; }
-                if (lastId != input.channelId() || lastGeneration != input.samples().generation()) {
+                if (lastId != input.channelId() || lastGeneration != input.samples().generation()
+                        || lastConfigurationRevision != input.configurationRevision()) {
                     for (var p : providers) p.resetNeeded = true;
-                    lastId=input.channelId(); lastGeneration=input.samples().generation();
+                    lastId=input.channelId(); lastGeneration=input.samples().generation(); lastConfigurationRevision=input.configurationRevision();
                 }
                 var results = new ArrayList<>(issues);
                 for (var p : providers) {
@@ -109,7 +110,8 @@ final class FeatureAnalysis implements AutoCloseable {
                 }
                 if (results.size() > 64) results.subList(64, results.size()).clear();
                 if (!closed) latest.set(new SignalFeatureFactory.Snapshot(input.channelId(), input.samples().generation(),
-                        input.samples().firstInputIndex(), input.samples().timestampNanos(), input.samples().sampleRate(), input.samples().size(), input.samples().transientSamples(), input.samples().delayInputSamples(), results));
+                        input.samples().firstInputIndex(), input.samples().timestampNanos(), input.samples().sampleRate(), input.samples().size(), input.samples().transientSamples(), input.samples().delayInputSamples(),
+                        input.rateSearch(), input.configurationRevision(), results));
             }
         } finally {
             boolean interrupted = Thread.interrupted();

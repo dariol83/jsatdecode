@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Narrow spectral peaks and tentative symmetric relationships, relative to channel centre. */
 public final class SpectralFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.0", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.1", SPI_VERSION,
             512,8192,"A narrow spectral peak or symmetric pair does not establish a common transmitter or PM model"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -35,9 +35,23 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
                 double d=(r-l)*spacing/2; m.add(new Measurement("symmetric_pair.spacing",d,"Hz",spacing,
                         "tentative pair around strongest peak; not a symbol rate or proof of common origin"));
                 m.add(new Measurement("symmetric_pair.power_ratio",10*Math.log10(psd.density(l)/psd.density(r)),"dB",null,"left/right peak density"));
-                return new Result(descriptor().id(),"OBSERVED","Symmetry is not proof of PM; modulation index unavailable without a justified model",m,List.of());
+                m.add(new Measurement("symmetric_pair.left_offset",psd.frequencyOffset(l),"Hz",spacing,"left peak relative to channel centre"));
+                m.add(new Measurement("symmetric_pair.right_offset",psd.frequencyOffset(r),"Hz",spacing,"right peak relative to channel centre"));
+                // Avoid double-counting bins when the peaks are not resolved.
+                if (carrier-l>2 && r-carrier>2) {
+                    double centrePower=integratedPeak(psd,carrier,spacing);
+                    double leftPower=integratedPeak(psd,l,spacing), rightPower=integratedPeak(psd,r,spacing);
+                    if (centrePower>0 && leftPower>0 && rightPower>0)
+                        m.add(new Measurement("symmetric_pair.center_to_pair_power",10*Math.log10(centrePower/(leftPower+rightPower)),"dB",null,
+                                "three Hann bins per peak; narrow lines only, no noise subtraction; not proof of common origin"));
+                }
+                m.addAll(SinusoidalPhaseModel.fit(x,start,n,d,spacing));
+                return new Result(descriptor().id(),"OBSERVED","Symmetry is not proof of PM; any phase index is conditional on the displayed single-tone model fit",m,List.of());
             }
         }
         return new Result(descriptor().id(),"OBSERVED","Narrow peak is not proof of a residual carrier; modulation index unavailable",m,List.of());
+    }
+    private static double integratedPeak(PowerSpectrum.Result spectrum, int bin, double spacing) {
+        return (spectrum.density(bin-1)+spectrum.density(bin)+spectrum.density(bin+1))*spacing;
     }
 }

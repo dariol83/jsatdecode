@@ -240,6 +240,28 @@ class DiscoveryLifecycleDesktopTest {
                 assertNotNull(session.latestFeatures(), "channel RF evidence missing while scanning suspended");
                 assertTrue(session.latestFeatures().results().stream().anyMatch(r -> r.providerId().equals("jsatdecode.rf.quality")));
                 assertTrue(session.channels().getFirst().retainedSamples() > 0, "channel baseband empty");
+                var search = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(100, 3000);
+                long oldGeneration = session.channels().getFirst().generation();
+                SwingUtilities.invokeAndWait(() -> actions.reconfigureChannel(manualId, 1000, 6000, search));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                assertTrue(session.channels().getFirst().generation() > oldGeneration);
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.failure() == null) {
+                        var snapshot = session.latestFeatures();
+                        if (snapshot != null && snapshot.rateSearch().equals(search)) break;
+                        Thread.sleep(5);
+                    }
+                });
+                assertEquals(search, session.latestFeatures().rateSearch());
+                long acceptedGeneration = session.channels().getFirst().generation();
+                var invalidSearch = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(0, 10000);
+                SwingUtilities.invokeAndWait(() -> actions.reconfigureChannel(manualId, 1000, 6000, invalidSearch));
+                management.submit(() -> {}).get(15, TimeUnit.SECONDS);
+                assertEquals(acceptedGeneration, session.channels().getFirst().generation(), "invalid limits must not change the channel");
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.latestFeatures() == null && session.failure() == null) Thread.sleep(5);
+                });
+                assertEquals(search, session.latestFeatures().rateSearch(), "invalid limits must not replace active settings");
 
                 // Closing it resumes the scanner.
                 SwingUtilities.invokeAndWait(() -> actions.closeChannel(manualId));

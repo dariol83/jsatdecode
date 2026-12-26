@@ -39,10 +39,13 @@ final class InspectorWindow extends JFrame {
         default void stopDiscovery() { }
         default void changeDiscoverySettings(SignalScannerFactory.ScannerSettings settings) { }
         default void openChannels(List<Double> offsets, double bandwidthHz) { }
+        default void openChannels(List<Double> offsets, double bandwidthHz, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search) { openChannels(offsets, bandwidthHz); }
         default void openCandidateChannels(List<Long> candidateIds, List<Double> offsets, double bandwidthHz, int holdWindows) { }
+        default void openCandidateChannels(List<Long> ids, List<Double> offsets, double bandwidth, int hold, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search) { openCandidateChannels(ids, offsets, bandwidth, hold); }
         default void closeChannel(long id) { }
         default void resetChannel(long id) { }
         default void reconfigureChannel(long id, double offsetHz, double bandwidthHz) { }
+        default void reconfigureChannel(long id, double offsetHz, double bandwidthHz, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search) { reconfigureChannel(id, offsetHz, bandwidthHz); }
         default void exportChannel(long id, Path path) { }
         default void exportFeatures(long id, Path path) { }
         void close(InspectorSettings settings);
@@ -98,9 +101,11 @@ final class InspectorWindow extends JFrame {
     private boolean channelActive;
     private long activeChannelId = -1;
     private SignalScannerFactory.ChannelStatus activeChannel;
+    private eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch requestedRateSearch = eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic();
     private JSpinner sensitivity;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JTextArea channelFeatures = new JTextArea("Waiting for channel evidence", 8, 24);
+    private final FrequencyDeviationPanel frequencyDeviation = new FrequencyDeviationPanel();
     private eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot displayedFeatures;
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
@@ -538,10 +543,13 @@ final class InspectorWindow extends JFrame {
 
     void displayChannels(List<SignalScannerFactory.ChannelStatus> channels) {
         requireEdt();
+        var previous = activeChannel;
         // The UI manages a single channel; extra entries are not selectable.
         channelActive = !channels.isEmpty();
         activeChannel = channelActive ? channels.getFirst() : null;
         activeChannelId = activeChannel == null ? -1 : activeChannel.id();
+        if (previous != null && (activeChannel == null || previous.id() != activeChannel.id()
+                || previous.generation() != activeChannel.generation())) displayFeatures(null);
         if (activeChannel == null) {
             channelTitle.setText("No channels");
             channelOffset.setText(" ");
@@ -579,19 +587,31 @@ final class InspectorWindow extends JFrame {
                 ? ChannelSpectrumView.frame(observation) : null);
     }
 
+    void setRateSearch(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch value) {
+        requireEdt();
+        value = Objects.requireNonNull(value);
+        if (!requestedRateSearch.equals(value)) displayFeatures(null);
+        requestedRateSearch = value;
+    }
+
     void displayFeatures(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot value) {
         requireEdt();
         if (value != null && (activeChannel == null || value.channelId() != activeChannel.id()
-                || value.generation() != activeChannel.generation())) value = null;
+                || value.generation() != activeChannel.generation()
+                || !value.rateSearch().equals(requestedRateSearch))) value = null;
         if (value == displayedFeatures && (value != null || channelFeatures.getText().equals("Waiting for channel evidence"))) return;
         displayedFeatures = value;
+        frequencyDeviation.apply(value);
         if (value == null) { channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
         var text = new StringBuilder();
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
+        text.append("Rate search: ").append(value.rateSearch().minimumHz()).append("–")
+                .append(value.rateSearch().maximumHz() == 0 ? "auto" : Double.toString(value.rateSearch().maximumHz())).append(" Hz\n");
         for (var result : value.results()) {
             text.append('\n').append(result.providerId()).append(" — ").append(result.status()).append('\n');
             if (!result.explanation().isBlank()) text.append(result.explanation()).append('\n');
             for (var measurement : result.measurements()) {
+                if (measurement.id().startsWith("frequency_deviation.bin.")) continue;
                 text.append(measurement.id()).append(": ").append(String.format(java.util.Locale.ROOT, "%.5g", measurement.value()))
                         .append(' ').append(measurement.unit());
                 if (measurement.uncertainty() != null) text.append(" (resolution ±").append(String.format(java.util.Locale.ROOT, "%.3g", measurement.uncertainty())).append(')');
@@ -647,6 +667,13 @@ final class InspectorWindow extends JFrame {
         JPanel editor = new JPanel(new BorderLayout(6, 6));
         editor.add(new JLabel("Select the row to open and edit its offset and passband:"), BorderLayout.NORTH);
         editor.add(new JScrollPane(table), BorderLayout.CENTER);
+        JTextField rateMin = new JTextField(Double.toString(requestedRateSearch.minimumHz()), 9);
+        JTextField rateMax = new JTextField(Double.toString(requestedRateSearch.maximumHz()), 9);
+        rateMin.setName("rate-min-hz"); rateMax.setName("rate-max-hz");
+        JPanel rateFields = new JPanel(new GridLayout(0, 2, 6, 6));
+        rateFields.add(new JLabel("Minimum rate (Hz, 0 = auto)")); rateFields.add(rateMin);
+        rateFields.add(new JLabel("Maximum rate (Hz, 0 = auto)")); rateFields.add(rateMax);
+        editor.add(rateFields, BorderLayout.SOUTH);
         table.setPreferredScrollableViewportSize(new Dimension(260, Math.max(40, 22 * model.getRowCount())));
         if (JOptionPane.showConfirmDialog(this, editor, "Open channel", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
@@ -661,10 +688,12 @@ final class InspectorWindow extends JFrame {
             double bandwidth = Double.parseDouble(model.getValueAt(row, 1).toString().trim());
             if (!Double.isFinite(offset) || !Double.isFinite(bandwidth) || bandwidth <= 0)
                 throw new IllegalArgumentException("Enter a finite offset and a positive passband");
+            var search = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(
+                    Double.parseDouble(rateMin.getText().trim()), Double.parseDouble(rateMax.getText().trim()));
             long candidateId = candidateIds.get(row);
             // UI-opened channels use an indefinite hold and suspend the scanner (§5.0 decision 7).
-            if (candidateId == 0) actions.openChannels(List.of(offset), bandwidth);
-            else actions.openCandidateChannels(List.of(candidateId), List.of(offset), bandwidth, 0);
+            if (candidateId == 0) actions.openChannels(List.of(offset), bandwidth, search);
+            else actions.openCandidateChannels(List.of(candidateId), List.of(offset), bandwidth, 0, search);
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
@@ -676,6 +705,11 @@ final class InspectorWindow extends JFrame {
         JPanel editor = new JPanel(new GridLayout(0, 2, 6, 6));
         editor.add(new JLabel("Offset from input centre (Hz)")); editor.add(offset);
         editor.add(new JLabel("Full usable passband (Hz)")); editor.add(bandwidth);
+        JTextField rateMin = new JTextField(Double.toString(requestedRateSearch.minimumHz()), 12);
+        JTextField rateMax = new JTextField(Double.toString(requestedRateSearch.maximumHz()), 12);
+        rateMin.setName("rate-min-hz"); rateMax.setName("rate-max-hz");
+        editor.add(new JLabel("Minimum rate (Hz, 0 = auto)")); editor.add(rateMin);
+        editor.add(new JLabel("Maximum rate (Hz, 0 = auto)")); editor.add(rateMax);
         if (JOptionPane.showConfirmDialog(this, editor, "Change channel", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
         try {
@@ -683,7 +717,9 @@ final class InspectorWindow extends JFrame {
             double newBandwidth = Double.parseDouble(bandwidth.getText().trim());
             if (!Double.isFinite(newOffset) || !Double.isFinite(newBandwidth) || newBandwidth <= 0)
                 throw new IllegalArgumentException("Enter a finite offset and a positive passband");
-            actions.reconfigureChannel(activeChannelId, newOffset, newBandwidth);
+            var search = new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch(
+                    Double.parseDouble(rateMin.getText().trim()), Double.parseDouble(rateMax.getText().trim()));
+            actions.reconfigureChannel(activeChannelId, newOffset, newBandwidth, search);
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
@@ -727,7 +763,8 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 14, retuneChannel);
         fullRow(panel, 15, new JLabel("RF evidence (experimental)"));
         fullRow(panel, 16, new JScrollPane(channelFeatures));
-        fullRow(panel, 17, exportFeatures);
+        fullRow(panel, 17, new JScrollPane(frequencyDeviation));
+        fullRow(panel, 18, exportFeatures);
         return panel;
     }
 

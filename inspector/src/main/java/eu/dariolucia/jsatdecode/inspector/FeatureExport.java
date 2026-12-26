@@ -18,7 +18,11 @@ final class FeatureExport {
         var c=channel.request(); var b=new StringBuilder();
         b.append("{\n  \"schema\": \"jsatdecode.rf-evidence.v1\",\n  \"source_id\": ").append(q(sourceId))
                 .append(",\n  \"reference_frequency_status\": \"unknown\",\n  \"channel_id\": ").append(snapshot.channelId())
-                .append(",\n  \"generation\": ").append(snapshot.generation()).append(",\n  \"first_input_sample\": ").append(snapshot.firstInputIndex())
+                .append(",\n  \"generation\": ").append(snapshot.generation())
+                .append(",\n  \"configuration_revision\": ").append(snapshot.configurationRevision())
+                .append(",\n  \"rate_search_min_hz\": ").append(snapshot.rateSearch().minimumHz())
+                .append(",\n  \"rate_search_max_hz\": ").append(snapshot.rateSearch().maximumHz())
+                .append(",\n  \"first_input_sample\": ").append(snapshot.firstInputIndex())
                 .append(",\n  \"first_timestamp_ns\": ").append(snapshot.timestampNanos()).append(",\n  \"sample_rate_hz\": ").append(snapshot.sampleRate())
                 .append(",\n  \"sample_count\": ").append(snapshot.sampleCount())
                 .append(",\n  \"transient_samples\": ").append(snapshot.transientSamples())

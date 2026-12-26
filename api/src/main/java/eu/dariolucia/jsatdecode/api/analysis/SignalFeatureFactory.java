@@ -29,13 +29,30 @@ public interface SignalFeatureFactory {
         }
     }
 
-    /** One bounded immutable channel window and its filter metadata. */
+    /** Search interval in Hz. A zero maximum selects the available physical
+     * upper bound; zero minimum starts at the estimator's first usable bin. */
+    record RateSearch(double minimumHz, double maximumHz) {
+        /** Rejects non-finite, negative or reversed limits. */
+        public RateSearch {
+            if (!Double.isFinite(minimumHz) || !Double.isFinite(maximumHz) || minimumHz < 0 || maximumHz < 0
+                    || maximumHz != 0 && maximumHz <= minimumHz)
+                throw new IllegalArgumentException("Invalid rate-search limits");
+        }
+        /** Full physically available interval. */
+        public static RateSearch automatic() { return new RateSearch(0, 0); }
+    }
+
+    /** One bounded immutable channel window, filter metadata and search settings. */
     record Input(long channelId, SignalScannerFactory.ChannelRequest channel,
-                 SignalScannerFactory.ChannelData samples) {
-        /** Validates channel identity and metadata. */
+                 SignalScannerFactory.ChannelData samples, RateSearch rateSearch, long configurationRevision) {
+        /** Validates channel identity, metadata and configuration revision. */
         public Input {
-            if (channelId < 1) throw new IllegalArgumentException("Invalid channel ID");
-            Objects.requireNonNull(channel); Objects.requireNonNull(samples);
+            if (channelId < 1 || configurationRevision < 0) throw new IllegalArgumentException("Invalid channel ID or configuration revision");
+            Objects.requireNonNull(channel); Objects.requireNonNull(samples); Objects.requireNonNull(rateSearch);
+        }
+        /** Compatibility constructor using automatic search limits. */
+        public Input(long channelId, SignalScannerFactory.ChannelRequest channel, SignalScannerFactory.ChannelData samples) {
+            this(channelId, channel, samples, RateSearch.automatic(), 0);
         }
     }
 
@@ -91,14 +108,22 @@ public interface SignalFeatureFactory {
 
     /** Snapshot provenance and immutable per-provider observations. */
     record Snapshot(long channelId, long generation, long firstInputIndex, long timestampNanos,
-                    double sampleRate, int sampleCount, int transientSamples, int delayInputSamples, List<Result> results) {
+                    double sampleRate, int sampleCount, int transientSamples, int delayInputSamples,
+                    RateSearch rateSearch, long configurationRevision, List<Result> results) {
         /** Validates the window identity and copies the result list. */
         public Snapshot {
             if (channelId < 1 || generation < 0 || firstInputIndex < 0 || !Double.isFinite(sampleRate) || sampleRate <= 0 || sampleCount < 1 || sampleCount > 65536
-                    || transientSamples < 0 || transientSamples > sampleCount || delayInputSamples < 0)
+                    || transientSamples < 0 || transientSamples > sampleCount || delayInputSamples < 0 || configurationRevision < 0)
                 throw new IllegalArgumentException("Invalid feature snapshot");
+            Objects.requireNonNull(rateSearch);
             results = List.copyOf(results);
             if (results.size() > 64) throw new IllegalArgumentException("Too many feature results");
+        }
+        /** Compatibility constructor using automatic search limits. */
+        public Snapshot(long channelId, long generation, long firstInputIndex, long timestampNanos,
+                        double sampleRate, int sampleCount, int transientSamples, int delayInputSamples, List<Result> results) {
+            this(channelId, generation, firstInputIndex, timestampNanos, sampleRate, sampleCount, transientSamples,
+                    delayInputSamples, RateSearch.automatic(), 0, results);
         }
     }
 }

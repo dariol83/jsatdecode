@@ -9,51 +9,92 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.1", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.2", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
         var x=input.samples(); int n=Math.min(8192,Integer.highestOneBit(x.size()-x.transientSamples()));
         if(n<1024)return new Result(descriptor().id(),"INSUFFICIENT","Need 1024 valid samples",List.of(),List.of());
-        int start=x.size()-n; double[] envelope=new double[n], phaseChange=new double[n]; double pr=0,pi=0;
+        double physicalLimit=Math.min(x.sampleRate()/2, input.channel().bandwidthHz());
+        double minimum=input.rateSearch().minimumHz();
+        double maximum=input.rateSearch().maximumHz()==0 ? physicalLimit : input.rateSearch().maximumHz();
+        if (minimum>=physicalLimit || maximum>physicalLimit)
+            return new Result(descriptor().id(),"UNSUPPORTED","Rate-search limits exceed channel bandwidth or Nyquist",List.of(),List.of());
+        int start=x.size()-n; double[] envelope=new double[n], envelopeChange=new double[n], phaseChange=new double[n]; double pr=0,pi=0;
         for(int i=0;i<n;i++) { double a=x.i(start+i),b=x.q(start+i);envelope[i]=a*a+b*b;
             if(i>0){double c=x.i(start+i-1),d=x.q(start+i-1),den=Math.hypot(a,b)*Math.hypot(c,d);
                 if(den>1e-20){pr+=(a*c+b*d)/den;pi+=(b*c-a*d)/den;}} }
         double theta=Math.atan2(pi,pr), co=Math.cos(theta), sn=Math.sin(theta);
         for(int i=1;i<n;i++) {double a=x.i(start+i),b=x.q(start+i),c=x.i(start+i-1),d=x.q(start+i-1),den=Math.hypot(a,b)*Math.hypot(c,d);
+            envelopeChange[i]=Math.abs(envelope[i]-envelope[i-1]);
             if(den>1e-20)phaseChange[i]=1-((a*c+b*d)*co+(b*c-a*d)*sn)/den;}
         var out=new ArrayList<Measurement>();
-        double alpha=analyseSeries(envelope,x.sampleRate(),input.channel().bandwidthHz(),"envelope",out);
-        double phaseAlpha=analyseSeries(phaseChange,x.sampleRate(),input.channel().bandwidthHz(),"phase_change",out);
-        if(alpha<=0)alpha=phaseAlpha;
-        if(alpha>0) {
-            double cr=0,ci=0,norm=0;
-            for(int i=1;i<n;i++){double a=x.i(start+i),b=x.q(start+i),c=x.i(start+i-1),d=x.q(start+i-1);
-                double r=a*c+b*d,q=b*c-a*d,phase=-2*Math.PI*alpha*i/x.sampleRate(),c0=Math.cos(phase),s0=Math.sin(phase);
-                cr+=r*c0-q*s0;ci+=r*s0+q*c0;norm+=Math.hypot(r,q);}
-            if(norm>0)out.add(new Measurement("cyclic.delay_product.normalized",Math.hypot(cr,ci)/norm,"ratio",null,
-                    "one-sample conjugate product at " + alpha + " Hz; targeted, not independent evidence"));
+        analyseSeries(envelope,x.sampleRate(),minimum,maximum,"envelope",out);
+        // Differencing otherwise magnifies float quantisation on a pure carrier.
+        if(Arrays.stream(envelopeChange).average().orElse(0) > Arrays.stream(envelope).average().orElse(0)*1e-6)
+            analyseSeries(envelopeChange,x.sampleRate(),minimum,maximum,"envelope_change",out);
+        analyseSeries(phaseChange,x.sampleRate(),minimum,maximum,"phase_change",out);
+        var candidates=new ArrayList<Double>();
+        for(var m:List.copyOf(out)) if(m.id().matches("(envelope|envelope_change|phase_change)_spectrum\\.candidate\\.[123]")) {
+            if(candidates.stream().noneMatch(f->Math.abs(f-m.value())<x.sampleRate()/n)) candidates.add(m.value());
+            if(candidates.size()==3)break;
         }
+        for(int i=0;i<candidates.size();i++) cyclicObservation(x,start,n,candidates.get(i),i+1,out);
         return new Result(descriptor().id(),out.isEmpty()?"INCONCLUSIVE":"CANDIDATE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }
-    private static double analyseSeries(double[] series,double rate,double bandwidth,String name,List<Measurement> out) {
+    private static void cyclicObservation(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData x,
+                                          int start,int n,double alpha,int rank,List<Measurement> out) {
+        int length=Math.min(1024,n/4),hop=length/2,count=0; double sum=0,squares=0;
+        for(int first=1;first+length<=n;first+=hop) {
+            double cr=0,ci=0,norm=0;
+            for(int i=first;i<first+length;i++) {
+                double a=x.i(start+i),b=x.q(start+i),c=x.i(start+i-1),d=x.q(start+i-1);
+                double r=a*c+b*d,q=b*c-a*d,phase=-2*Math.PI*alpha*i/x.sampleRate();
+                double co=Math.cos(phase),sn=Math.sin(phase);cr+=r*co-q*sn;ci+=r*sn+q*co;norm+=Math.hypot(r,q);
+            }
+            if(norm>0) {double v=Math.hypot(cr,ci)/norm;sum+=v;squares+=v*v;count++;}
+        }
+        if(count==0)return;
+        double mean=sum/count,sd=Math.sqrt(Math.max(0,squares/count-mean*mean));
+        String id="cyclic.delay_product.candidate."+rank;
+        String method="x[n] conjugate(x[n-1]), rectangular length="+length+", hop="+hop+
+                "; mean magnitude of per-window cyclic sums, dependent on the selected spectral peak";
+        out.add(new Measurement(id+".frequency",alpha,"Hz",x.sampleRate()/n,method));
+        out.add(new Measurement(id+".strength",mean,"ratio",null,method));
+        out.add(new Measurement(id+".window_std",sd,"ratio",null,"population standard deviation of overlapping window strengths; not independent confidence"));
+        out.add(new Measurement(id+".windows",count,"count",null,method));
+    }
+    private static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out) {
         int n=series.length;double mean=Arrays.stream(series).average().orElse(0),variance=0;double[] re=new double[n],im=new double[n];
         for(int i=0;i<n;i++){re[i]=series[i]-mean;variance+=re[i]*re[i];}
-        if(variance<=1e-18*Math.max(1,mean*mean*n))return 0;
+        // Float IQ quantisation of a constant-amplitude carrier is not a rate feature.
+        if(variance<=1e-12*n*Math.max(mean*mean,1e-12))return 0;
         var fft=new ComplexFft(n);fft.forward(re,im);double[] power=new double[n];
         for(int i=0;i<n;i++)power[i]=re[i]*re[i]+im[i]*im[i];
         double[] sorted=Arrays.copyOfRange(power,1,n/2);Arrays.sort(sorted);double floor=sorted[sorted.length/2];
         double resolution=rate/n; var peaks=new ArrayList<Integer>();
-        for(int i=2;i<n/2-1 && i*resolution<=bandwidth;i++)if(power[i]>power[i-1]&&power[i]>power[i+1]&&power[i]>Math.max(1e-20,floor*12))peaks.add(i);
-        peaks.sort(Comparator.comparingDouble((Integer i)->power[i]).reversed());
-        for(int k=0;k<Math.min(3,peaks.size());k++){int bin=peaks.get(k);out.add(new Measurement(name+"_spectrum.candidate."+(k+1),bin*resolution,"Hz",resolution,
-                "nonlinear spectral peak; fundamental, harmonic or unrelated periodic component"));}
+        for(int i=2;i<n/2-1 && i*resolution<=maximum;i++)if(i*resolution>=minimum && power[i]>power[i-1]&&power[i]>power[i+1]&&power[i]>Math.max(1e-20,floor*12))peaks.add(i);
+        // A transition train often has equally strong harmonics; retain only
+        // observed peaks and use their harmonic support for ordering.
+        peaks.sort(Comparator.comparingDouble((Integer i)->harmonicScore(power,floor,i)).reversed());
+        for(int k=0;k<Math.min(3,peaks.size());k++){
+            int bin=peaks.get(k); double value=bin*resolution; String id=name+"_spectrum.candidate."+(k+1);
+            out.add(new Measurement(id,value,"Hz",resolution,"observed nonlinear peak ordered by harmonic support; fundamental or unrelated periodic component"));
+            if(value/2>=minimum)out.add(new Measurement(id+".half_interpretation",value/2,"Hz",resolution/2,"unconfirmed half-rate interpretation, not a separately observed peak"));
+            if(value*2<=maximum)out.add(new Measurement(id+".double_interpretation",value*2,"Hz",resolution*2,"unconfirmed double-rate interpretation, not a separately observed peak"));
+        }
         for(int i=0;i<n;i++){re[i]=power[i];im[i]=0;}fft.inverse(re,im);
         if(re[0]>0){var lags=new ArrayList<Integer>();for(int lag=2;lag<Math.min(n/4,2048)-1;lag++)
-                if(rate/lag<=bandwidth&&re[lag]>re[lag-1]&&re[lag]>re[lag+1]&&re[lag]/re[0]>.2)lags.add(lag);
+                if(rate/lag>=minimum && rate/lag<=maximum&&re[lag]>re[lag-1]&&re[lag]>re[lag+1]&&re[lag]/re[0]>.2)lags.add(lag);
             lags.sort(Comparator.comparingDouble((Integer i)->re[i]).reversed());
             for(int k=0;k<Math.min(3,lags.size());k++){int lag=lags.get(k);out.add(new Measurement(name+"_autocorrelation.candidate."+(k+1),rate/lag,"Hz",rate/(lag*(lag+1.0)),
                     "circular autocorrelation lag="+lag+"; multiples and submultiples remain possible"));}}
         return peaks.isEmpty()?0:peaks.getFirst()*resolution;
+    }
+    private static double harmonicScore(double[] power,double floor,int bin) {
+        double score=0;
+        for(int harmonic=1;harmonic<=6 && harmonic*bin<power.length/2;harmonic++)
+            score+=Math.max(0,power[harmonic*bin]-floor)/harmonic;
+        return score;
     }
 }

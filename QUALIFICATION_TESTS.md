@@ -1,5 +1,10 @@
 # Qualification test record
 
+## 2026-12-26: Phase 2 continuation
+
+See [`qualification/signal-analysis/PHASE2_CONTINUATION_20261226.md`](qualification/signal-analysis/PHASE2_CONTINUATION_20261226.md)
+for the additional implementation, synthetic matrices and remaining Phase 2 work.
+
 ## 2026-12-26: initial Phase 2 and channel bandwidth
 
 See [`qualification/signal-analysis/PHASE2_IMPLEMENTATION_20261226.md`](qualification/signal-analysis/PHASE2_IMPLEMENTATION_20261226.md)

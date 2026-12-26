@@ -6,6 +6,12 @@ resumes the scanner. The channel spectrum displays the requested **full**
 passband around its centre. FFT bins still have their original spacing (channel
 sample rate divided by FFT size): narrowing the view does not improve resolution.
 The channel output sample rate and the filter passband are distinct quantities.
+The channel open/change dialogs accept minimum and maximum rate-search values
+in Hz; zero means automatic at that end. Explicit maxima must not exceed the
+lesser of the channel passband and output Nyquist frequency. These settings are
+for the active Inspector session and are not yet saved across application
+restarts. An unsupported provider rejects explicit limits rather than silently
+ignoring them.
 
 The standard scanner can publish experimental RF evidence for the selected
 channel. Its acquisition worker copies at most the latest 8,192 channel samples
@@ -13,8 +19,9 @@ into an owned, bounded snapshot every 0.5 input seconds. A separate coalescing
 worker retains at most one waiting snapshot; an older pending window may be
 replaced. The acquisition callback never waits for a feature provider. Input
 sample index, source-derived timestamp, output rate, FIR delay, transient count,
-channel ID and generation accompany the observations. Results are rejected if
-the channel ID or generation is no longer current. This is sampled observation,
+channel ID, generation, rate-search bounds and configuration revision accompany
+the observations. Results are rejected if the channel ID, generation or search
+configuration is no longer current. This is sampled observation,
 not continuous monitoring. Providers run in individual daemon executors with a
 750 ms per-call budget, including an optional single acyclic fusion pass; a provider that fails or times out is disabled for that
 session and reported as unavailable. Java cannot forcibly stop uncooperative
@@ -32,32 +39,65 @@ Current providers, their scope and limitations:
 - **IQ statistics:** mean relative power and I/Q means; magnitude mean,
   standard deviation and percentiles; raw I/Q power ratio and correlation;
   fraction of components with magnitude at least one; circular mean and
-  percentiles of adjacent phase increments, plus relative power and mean-frequency
-  change between non-overlapping same-generation windows. These are sample-dependent, not
+  percentiles and a 64-bin histogram of adjacent phase increments, plus relative power and mean-frequency
+  change between non-overlapping same-generation windows. Phase increments require both
+  amplitudes to exceed the larger of 10% of the window median, 1% of its 90th
+  percentile and 1e-10 in relative units; the accepted-pair fraction is reported.
+  This is a fade gate, not a measured SNR or a guarantee of valid phase. With
+  three to eight ordered, non-overlapping windows at the same sample rate and
+  channel generation, it reports a least-squares circular-frequency trend,
+  trend residual and relative power range. Frequencies are unwrapped only to
+  the nearest previous observation; large intervening frequency changes can
+  alias. The history is reset on reconfiguration, overlap or reversed time.
+  These are sample-dependent, not
   calibrated ADC clipping, hardware imbalance or dBm. Frequency is modulo the
   sample rate and modulation can bias it.
 - **Energy activity:** non-overlapping 64-sample mean-power windows, 20th
   percentile baseline, four-times-baseline onset threshold and 0.7-times-onset
   release threshold. Reports a sampled fraction and first/last timing within
-  the snapshot; resolution is 64/channel-rate seconds. When the contrast is
-  insufficient it returns inconclusive. Continuous-time duty cycle and
-  long-term inter-burst statistics are not established.
+  the snapshot; resolution is 64/channel-rate seconds. Complete events also
+  yield duration histogram buckets and mean duration; observed interior onsets
+  yield a mean inter-onset interval. Events touching a snapshot boundary are
+  counted as partial and excluded from complete-duration statistics. When the
+  contrast is insufficient it returns inconclusive. Continuous-time duty cycle
+  and long-term inter-burst statistics are not established.
 - **Carrier and sideband observations:** a Hann periodogram over the largest
   power-of-two valid tail, median density and local peaks at least ten times the
   median. The strongest peak and a possible symmetric pair are relative to the
   channel centre; the reported spacing is not a symbol rate. Peaks may be
-  unrelated or interference. No modulation-index estimate is made without a
-  justified phase-modulation model.
+  unrelated or interference. For separated narrow peaks, the centre-to-pair
+  ratio integrates three Hann bins per peak, without noise subtraction; it is
+  not the power of wide sidebands and does not establish a common source. A
+  sinusoidal phase-deviation estimate is reported only if constant-envelope,
+  unwrapped-adjacent-phase and low-residual single-tone model checks pass. The
+  bounded least-squares fit includes a constant frequency offset and estimates
+  phase-deviation amplitude from the fitted increment amplitude divided by
+  `2 sin(pi f/fs)`. Its uncertainty includes the fit residual and one FFT bin
+  of frequency resolution, and is not a calibrated confidence interval. A
+  single-tone PM and an equivalent sinusoidal FM phase trajectory are not
+  physically distinguishable by this fit; arbitrary PM and composite signals
+  are outside this model.
 - **Rate candidates:** spectra and circular autocorrelation of centred squared
-  envelope and CFO-centred phase-change energy, with peak-to-median screening;
-  top three peaks and correlation lags are alternatives. A targeted one-sample
-  conjugate delay-product cyclic observation is evaluated at one selected peak;
-  it is dependent evidence, not an independent full SCF search. Bin spacing or
+  envelope, absolute successive squared-envelope differences, and CFO-centred
+  phase-change energy, with peak-to-median screening. Transition analysis is
+  skipped when its mean is at most 1e-6 of mean squared-envelope power, avoiding
+  floating-point residue on an ideal carrier. Observed spectral peaks are
+  ordered by weighted power at up to six integer harmonics; this can bias the
+  ordering and is not proof of a fundamental. The top three peaks and
+  correlation lags are alternatives within the configured
+  interval. Their half/double interpretations are explicitly marked as derived,
+  unconfirmed alternatives, not separately detected peaks. Up to three selected
+  peaks receive a targeted one-sample conjugate delay-product cyclic analysis
+  using rectangular windows of up to 1024 samples with 50% hop. The mean and
+  spread of per-window normalized magnitudes are reported; overlapping windows
+  are not independent. This is dependent evidence, not a full SCF search. Bin spacing or
   lag-step resolution is reported. Harmonics, subharmonics, subcarriers and
   unrelated periodic components remain possible.
 - **N-th power lines:** FFT of normalized complex samples to powers 2, 4 and 8.
   The displayed carrier residue is ambiguous modulo sample-rate/order; it is
-  not an unwrapped carrier estimate or proof of PSK order.
+  not an unwrapped carrier estimate or proof of PSK order. A line's fraction
+  of total transformed FFT power helps distinguish a concentrated line from a
+  peak above a low median; off-bin leakage reduces the fraction.
 - **Modulation evidence:** untimed raw-sample magnitude variation, normalized
   second/fourth complex moments and phase-increment coherence. It may show a
   tentative CW, broad PSK/continuous-phase, FSK/FM/PM or amplitude-varying

@@ -29,6 +29,35 @@ class PhaseTwoFeatureTest {
         var spectral=new SpectralFeatureFactory().create().analyse(in);
         assertEquals(512,measurement(spectral,"peak.offset"),2);
     }
+    @Test void instantaneousFrequencyHistogramReflectsTwoFskLevels() {
+        int n=4096, rate=8192;float[] iq=new float[n*2];double phase=0;
+        for(int i=0;i<n;i++) { double frequency=(i/16)%2==0?1024:-1024; phase+=2*Math.PI*frequency/rate;
+            iq[2*i]=(float)Math.cos(phase);iq[2*i+1]=(float)Math.sin(phase); }
+        var result=new QualityFeatureFactory().create().analyse(input(iq,rate,3000));
+        var bins=result.measurements().stream().filter(m->m.id().startsWith("frequency_deviation.bin.")).toList();
+        assertEquals(64,bins.size());
+        assertEquals(1,bins.stream().mapToDouble(SignalFeatureFactory.Measurement::value).sum(),1e-12);
+        assertTrue(bins.stream().filter(m->m.id().equals("frequency_deviation.bin.23")||m.id().equals("frequency_deviation.bin.24"))
+                .mapToDouble(SignalFeatureFactory.Measurement::value).sum()>.45);
+        assertTrue(bins.stream().filter(m->m.id().equals("frequency_deviation.bin.39")||m.id().equals("frequency_deviation.bin.40"))
+                .mapToDouble(SignalFeatureFactory.Measurement::value).sum()>.45);
+    }
+
+    @Test void instantaneousFrequencyExcludesDeepFades() {
+        int n=4096, rate=8192; float[] iq=new float[n*2]; var random=new Random(5821);
+        for(int i=0;i<n;i++) {
+            double phase=2*Math.PI*512*i/rate;
+            if(i<n/2) { iq[2*i]=(float)(1e-5*random.nextGaussian()); iq[2*i+1]=(float)(1e-5*random.nextGaussian()); }
+            else { iq[2*i]=(float)(.5*Math.cos(phase)); iq[2*i+1]=(float)(.5*Math.sin(phase)); }
+        }
+        var result=new QualityFeatureFactory().create().analyse(input(iq,rate,2000));
+        assertEquals(512,measurement(result,"frequency.circular_mean"),1e-3);
+        assertEquals((n/2-1.0)/(n-1),measurement(result,"phase_increment.accepted_pairs"),1e-12);
+        var empty=new QualityFeatureFactory().create().analyse(input(new float[n*2],rate,2000));
+        assertEquals(0,measurement(empty,"phase_increment.accepted_pairs"));
+        assertTrue(empty.measurements().stream().noneMatch(m->m.id().equals("frequency.circular_mean")));
+    }
+
     @Test void separateContinuousWindowsReportFrequencyChangeAndReset() {
         int n=2048, rate=8192;float[] first=new float[n*2], second=new float[n*2];
         for(int i=0;i<n;i++){double a=2*Math.PI*500*i/rate,b=2*Math.PI*510*i/rate;
@@ -44,6 +73,30 @@ class PhaseTwoFeatureTest {
         assertTrue(analyser.analyse(b).measurements().stream().noneMatch(m->m.id().equals("frequency.window_change_rate")));
     }
 
+    @Test void multiWindowFrequencyTrendRequiresIndependentOrderedWindows() {
+        int n=2048, rate=8192; var analyser=new QualityFeatureFactory().create();
+        var request=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        SignalFeatureFactory.Result latest=null;
+        for(int window=0;window<4;window++) {
+            float[] iq=new float[n*2]; double amplitude=1+window*.1;
+            for(int i=0;i<n;i++) { double phase=2*Math.PI*(500+10*window)*i/rate;
+                iq[2*i]=(float)(amplitude*Math.cos(phase));iq[2*i+1]=(float)(amplitude*Math.sin(phase)); }
+            var data=new SignalScannerFactory.ChannelData(iq,(long)window*n,window*1_000_000_000L,0,rate,1,63,0);
+            latest=analyser.analyse(new SignalFeatureFactory.Input(1,request,data));
+        }
+        assertEquals(4,measurement(latest,"frequency.history_windows"));
+        assertEquals(10,measurement(latest,"frequency.history_slope"),1e-3);
+        assertEquals(0,measurement(latest,"frequency.history_fit_rms"),1e-3);
+        assertEquals(20*Math.log10(1.3),measurement(latest,"power.history_range"),1e-5);
+        float[] iq=new float[n*2]; java.util.Arrays.fill(iq,.5f);
+        var overlapping=new SignalScannerFactory.ChannelData(iq,0,5_000_000_000L,0,rate,1,63,0);
+        var afterOverlap=analyser.analyse(new SignalFeatureFactory.Input(1,request,overlapping));
+        assertTrue(afterOverlap.measurements().stream().noneMatch(m->m.id().equals("frequency.history_slope")));
+        analyser.reset();
+        assertTrue(analyser.analyse(new SignalFeatureFactory.Input(1,request,overlapping)).measurements().stream()
+                .noneMatch(m->m.id().equals("frequency.history_slope")));
+    }
+
     @Test void burstOnsetAndOffsetRespectEnergyWindowResolution() {
         int n=4096, rate=8192;float[] iq=new float[n*2];var random=new Random(7312);
         for(int i=0;i<n;i++){iq[2*i]=(float)(.01*random.nextGaussian()+(i>=1024&&i<3072?1:0));iq[2*i+1]=(float)(.01*random.nextGaussian());}
@@ -52,6 +105,26 @@ class PhaseTwoFeatureTest {
         assertEquals(3072.0/rate,measurement(result,"activity.last_active_end"),64.0/rate);
         assertEquals(.5,measurement(result,"activity.sampled_fraction"),.03);
     }
+    @Test void burstDurationsAndPeriodsExcludeWindowBoundaryEvents() {
+        int n=4096, rate=8192;float[] iq=new float[n*2];var random=new Random(7313);
+        for(int i=0;i<n;i++) {
+            boolean on=(i>=512&&i<1024)||(i>=2048&&i<3072);
+            iq[2*i]=(float)(.01*random.nextGaussian()+(on?1:0));iq[2*i+1]=(float)(.01*random.nextGaussian());
+        }
+        var result=new ActivityFeatureFactory().create().analyse(input(iq,rate,2000));
+        assertEquals(2,measurement(result,"activity.events"));
+        assertEquals(0,measurement(result,"activity.partial_events"));
+        assertEquals((512.0+1024)/2/rate,measurement(result,"activity.complete_duration.mean"),128.0/rate);
+        assertEquals(1536.0/rate,measurement(result,"activity.inter_onset.mean"),128.0/rate);
+        assertEquals(1,measurement(result,"activity.duration_windows.5_8"));
+        assertEquals(1,measurement(result,"activity.duration_windows.9_plus"));
+        // A burst touching the observation boundary is not reported as complete.
+        for(int i=0;i<512;i++)iq[2*i]=1;
+        var boundary=new ActivityFeatureFactory().create().analyse(input(iq,rate,2000));
+        assertEquals(1,measurement(boundary,"activity.partial_events"));
+        assertEquals(1,measurement(boundary,"activity.duration_windows.9_plus"));
+    }
+
     @Test void amplitudeAndPhaseChangeProduceUnconfirmedRateCandidates() {
         int n=8192,rate=8192,symbol=512;float[] am=new float[n*2],bpsk=new float[n*2];var random=new Random(512);
         int bit=1;
@@ -60,11 +133,33 @@ class PhaseTwoFeatureTest {
         var r1=new RateFeatureFactory().create().analyse(input(am,rate,1024));
         assertTrue(r1.measurements().stream().filter(m->m.id().startsWith("envelope_spectrum.candidate"))
                 .anyMatch(m->Math.abs(m.value()-symbol)<=1),r1.toString());
+        assertEquals(symbol,measurement(r1,"cyclic.delay_product.candidate.1.frequency"),1);
+        assertTrue(measurement(r1,"cyclic.delay_product.candidate.1.strength")>.1);
+        assertTrue(measurement(r1,"cyclic.delay_product.candidate.1.windows")>3);
+        assertTrue(r1.measurements().stream().filter(m->m.id().equals("cyclic.delay_product.candidate.1.strength"))
+                .allMatch(m->m.method().contains("conjugate") && m.method().contains("hop=")));
         var r2=new RateFeatureFactory().create().analyse(input(bpsk,rate,1024));
         assertTrue(r2.measurements().stream().filter(m->m.id().startsWith("phase_change_spectrum.candidate"))
                 .anyMatch(m->Math.abs(m.value()-symbol)<=1),r2.toString());
         assertEquals("CANDIDATE",r2.status());
     }
+    @Test void rateSearchHonorsBoundsAndLabelsUnobservedAlternatives() {
+        int n=8192, rate=8192;float[] iq=new float[n*2];
+        for(int i=0;i<n;i++)iq[2*i]=(float)(1+.4*Math.cos(2*Math.PI*512*i/rate));
+        var base=input(iq,rate,1024);
+        var factory=new RateFeatureFactory();
+        var narrow=new SignalFeatureFactory.Input(1,base.channel(),base.samples(),new SignalFeatureFactory.RateSearch(600,1000),4);
+        var result=factory.create().analyse(narrow);
+        assertTrue(result.measurements().stream().filter(m->m.id().contains("candidate"))
+                .allMatch(m->m.value()>=600 && m.value()<=1000),result.toString());
+        var automatic=factory.create().analyse(base);
+        assertTrue(automatic.measurements().stream().anyMatch(m->m.id().endsWith(".half_interpretation")
+                && m.method().contains("not a separately observed peak")),automatic.toString());
+        var invalid=new SignalFeatureFactory.Input(1,base.channel(),base.samples(),new SignalFeatureFactory.RateSearch(0,2000),5);
+        assertEquals("UNSUPPORTED",factory.create().analyse(invalid).status());
+        assertThrows(IllegalArgumentException.class,()->new SignalFeatureFactory.RateSearch(200,100));
+    }
+
     @Test void powerLineReportsCarrierResidueWithAliasingExplicitly() {
         int n=4096, rate=8192; float[] iq=new float[n*2]; var random=new Random(4096);
         for(int i=0;i<n;i++){double p=2*Math.PI*1300*i/rate;iq[2*i]=(float)(Math.cos(p)+.01*random.nextGaussian());iq[2*i+1]=(float)(Math.sin(p)+.01*random.nextGaussian());}
@@ -82,8 +177,30 @@ class PhaseTwoFeatureTest {
         var r=new SpectralFeatureFactory().create().analyse(input(iq,rate,2000));
         assertEquals(256,measurement(r,"peak.offset"),2);
         assertEquals(100,measurement(r,"symmetric_pair.spacing"),2);
+        assertEquals(156,measurement(r,"symmetric_pair.left_offset"),2);
+        assertEquals(356,measurement(r,"symmetric_pair.right_offset"),2);
+        assertEquals(10*Math.log10(8),measurement(r,"symmetric_pair.center_to_pair_power"),.5);
         assertTrue(r.explanation().contains("not proof"));
         assertTrue(r.hypotheses().isEmpty());
+        assertTrue(r.measurements().stream().noneMatch(m->m.id().equals("sinusoidal_phase.modulation_index")));
+    }
+
+    @Test void sinusoidalPhaseIndexRequiresAWellFittingModel() {
+        int n=8192, rate=8192; float[] pm=new float[n*2], mismatch=new float[n*2]; var noise=new Random(1159);
+        for(int i=0;i<n;i++) {
+            double carrier=2*Math.PI*512*i/rate, tone=2*Math.PI*128*i/rate;
+            double phase=carrier+.7*Math.sin(tone), other=phase+.35*Math.sin(2*Math.PI*320*i/rate);
+            pm[2*i]=(float)(Math.cos(phase)+.0001*noise.nextGaussian());
+            pm[2*i+1]=(float)(Math.sin(phase)+.0001*noise.nextGaussian());
+            mismatch[2*i]=(float)(Math.cos(other)+.0001*noise.nextGaussian());
+            mismatch[2*i+1]=(float)(Math.sin(other)+.0001*noise.nextGaussian());
+        }
+        var factory=new SpectralFeatureFactory();
+        var good=factory.create().analyse(input(pm,rate,2000));
+        assertEquals(.7,measurement(good,"sinusoidal_phase.modulation_index"),.07,good.toString());
+        assertEquals(128,measurement(good,"sinusoidal_phase.model_frequency"),1,good.toString());
+        var bad=factory.create().analyse(input(mismatch,rate,2000));
+        assertTrue(bad.measurements().stream().noneMatch(m->m.id().equals("sinusoidal_phase.modulation_index")),bad.toString());
     }
 
     @Test void fusionRetainsAlternativesAndAbstainsWhenInputsAreMissing() {
@@ -127,9 +244,16 @@ class PhaseTwoFeatureTest {
             assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
             assertNull(session.failure());var before=session.latestFeatures();assertEquals(id,before.channelId());
             assertTrue(before.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.quality")));
+            var limits=new SignalFeatureFactory.RateSearch(100,300);
+            session.configureRateSearch(limits);
+            assertNull(session.latestFeatures(),"old-configuration features must not be published");
+            assertTrue(session.offer(new ComplexSampleBlock(iq,size,size,500_000_000L,rate)));
+            assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
+            assertEquals(limits,session.latestFeatures().rateSearch());
+            assertEquals(1,session.latestFeatures().configurationRevision());
             assertTrue(session.reconfigureChannel(id,new SignalScannerFactory.ChannelRequest(-1000,600,4,127,2048)));
             assertNull(session.latestFeatures(),"old-generation features must not be published");
-            assertTrue(session.offer(new ComplexSampleBlock(iq,size,size,500_000_000L,rate)));
+            assertTrue(session.offer(new ComplexSampleBlock(iq,size,2L*size,1_000_000_000L,rate)));
             assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(session.latestFeatures()==null && session.failure()==null)Thread.sleep(5);});
             assertNull(session.failure());assertTrue(session.latestFeatures().generation()>before.generation());
         }

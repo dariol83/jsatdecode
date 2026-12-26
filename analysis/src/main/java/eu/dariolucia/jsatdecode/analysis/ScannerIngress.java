@@ -43,10 +43,12 @@ public final class ScannerIngress implements AutoCloseable {
     private final AtomicReference<ScanMode> scanMode = new AtomicReference<>(new ScanMode(true, 0));
     private final AtomicReference<List<ChannelBank.Status>> channelStatuses = new AtomicReference<>(List.of());
     private final AtomicLong monitoredChannel = new AtomicLong(-1);
+    private final AtomicReference<RateConfiguration> rateConfiguration = new AtomicReference<>(
+            new RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic(), 0));
     private final AtomicReference<SignalScannerFactory.ChannelSpectrum> channelSpectrum = new AtomicReference<>();
     private long workerChannel = -1, workerGeneration = -1, lastSpectrumEnd = -1, lastFeatureEnd = -1;
     private volatile FeatureAnalysis featureAnalysis;
-    private long workerRevision;
+    private long workerRevision, workerRateRevision = -1;
     private volatile Throwable failure;
     private volatile boolean closed;
     private volatile long retainedBytes;
@@ -179,13 +181,23 @@ public final class ScannerIngress implements AutoCloseable {
         return channelStatuses.get().stream().anyMatch(status -> status.id() == id && status.generation() == value.generation())
                 ? value : null;
     }
+    /** Atomically changes rate-search settings and invalidates earlier feature results. */
+    public void configureRateSearch(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch settings) {
+        Objects.requireNonNull(settings);
+        lock.lock();
+        try {
+            if (closed) throw new IllegalStateException("Scanner stopped");
+            rateConfiguration.updateAndGet(current -> current.settings.equals(settings) ? current
+                    : new RateConfiguration(settings, Math.incrementExact(current.revision)));
+        } finally { lock.unlock(); }
+    }
     /** Latest features only for the currently monitored channel generation. */
     public eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot latestFeatures() {
         var engine = featureAnalysis;
         if (engine == null) return null;
         var value = engine.latest();
         long id = monitoredChannel.get();
-        if (value == null || value.channelId() != id) return null;
+        if (value == null || value.channelId() != id || value.configurationRevision() != rateConfiguration.get().revision) return null;
         return channelStatuses.get().stream().anyMatch(status -> status.id() == id && status.generation() == value.generation())
                 ? value : null;
     }
@@ -265,6 +277,8 @@ public final class ScannerIngress implements AutoCloseable {
                     var value = channelBank.spectrum(id);
                     if (value != null && monitoredChannel.get() == id) { channelSpectrum.set(value); lastSpectrumEnd = end; }
                 }
+                var rateConfig = rateConfiguration.get();
+                if (rateConfig.revision != workerRateRevision) { workerRateRevision = rateConfig.revision; lastFeatureEnd = -1; }
                 long featureHop = Math.max(1, Math.round(view.sampleRate() / 2));
                 if (status.validSamples() >= 128 && (lastFeatureEnd < 0 || end - lastFeatureEnd >= featureHop)) {
                     var window = channelBank.recent(id, 8192);
@@ -275,7 +289,8 @@ public final class ScannerIngress implements AutoCloseable {
                     var c = status.config();
                     var request = new SignalScannerFactory.ChannelRequest(c.offsetHz(), c.bandwidthHz(), c.decimation(), c.taps(), c.historySamples());
                     if (featureAnalysis == null) featureAnalysis = new FeatureAnalysis();
-                    featureAnalysis.offer(new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Input(id, request, data));
+                    featureAnalysis.offer(new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Input(id, request, data,
+                            rateConfig.settings, rateConfig.revision));
                     lastFeatureEnd = end;
                 }
             }
@@ -344,6 +359,7 @@ public final class ScannerIngress implements AutoCloseable {
         catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new IllegalStateException("Interrupted waiting for scanner worker", e); }
     }
 
+    private record RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch settings, long revision) { }
     private record Entry(IqSampleView view, long bytes) { }
     private record RingView(float[] storage, int first, int complexSamples, long sampleIndex,
                             long timestampNanos, double sampleRate) implements IqSampleView {

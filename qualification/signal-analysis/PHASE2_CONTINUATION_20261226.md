@@ -1,0 +1,112 @@
+# Phase 2 continuation — 26 December 2026
+
+The initial implementation and channel-bandwidth fix were committed and pushed
+as `ed1bfe8` on `analyser`. This continuation adds the work below. Phase 1
+qualification remains open as previously documented; the user authorised
+Phase 2 work while that qualification is deferred.
+
+## Implemented in this continuation
+
+- Channel open and change dialogs accept an optional minimum and maximum rate
+  search. Zero selects the automatic limit. Search limits outside the channel
+  bandwidth or output Nyquist limit are rejected. The settings and a revision
+  accompany each feature window and JSON export. Changing settings invalidates
+  older results; changing channel identity/generation or search settings also
+  clears the Inspector view and export control immediately. Settings are
+  session-only. An external scanner may explicitly report that it does not
+  support this extension.
+- Relative IQ statistics now include a 64-bin instantaneous-frequency
+  histogram and a plot of the measured bins, phase-amplitude gating and its
+  retained-pair fraction, and an eight-window frequency trend/residual and
+  relative power range. They are uncalibrated and subject to aliasing and
+  modulation bias. Temporal analysis adds duration buckets and inter-onset
+  statistics for events observable inside one snapshot, excluding partial
+  boundary events from complete-duration statistics.
+- Symmetric-peak evidence includes individual offsets and, where sufficiently
+  separated, a three-bin centre-to-pair power ratio for narrow peaks. A
+  sinusoidal phase-deviation index is offered only after a bounded constant-
+  envelope single-tone phase-increment fit passes its stated applicability
+  checks; the value and uncertainty are conditional on that model. Sinusoidal
+  FM and PM can have the same phase trajectory; neither a symmetric pair nor
+  the fit proves a transmitter, protocol or a general PM model.
+- Rate analysis adds envelope-transition evidence, harmonic-supported ranking
+  of observed peaks, explicit derived half/double alternatives, and targeted
+  delay-product observations at up to three candidates using overlapping
+  bounded windows. A numerical floor rejects floating-point residue on an
+  ideal unmodulated carrier. The cyclic observations are dependent on the
+  selected peaks and are not an exhaustive SCF or proof of a symbol rate.
+- Modulation fusion uses the fraction of total transformed FFT energy in a
+  power line and, when available, separated instantaneous-frequency peaks.
+  These improve ranking of some generated examples without turning heuristics
+  into calibrated probabilities or validated classifications.
+
+## Synthetic qualification and limitations
+
+The fixed reference definitions are in `PHASE2_SYNTHETIC_RATE_MATRIX.md` and
+`PHASE2_SYNTHETIC_CLASS_MATRIX.md`. The rate matrix covers generated rectangular
+BPSK and OOK at three rates, deterministic whole-window/chunk assembly, and a
+noiseless CW negative case. It does not establish raised-cosine or general
+streaming/partition performance. The class matrix covers eight generated
+families at three nominal SNRs; coarse labels are counted as compatible and
+are not claims of exact order. The first exploratory run exposed BPSK labels
+ranked ahead of unrelated families due to peaks above a low median; the
+power-line fraction and frequency-distribution changes reduce that problem on
+these fixtures. The data are a diagnostic baseline, not P2-G04 qualification.
+
+The initial rate-matrix run failed both the top-three fundamental and CW
+negative tests: harmonics could outrank the BPSK fundamental and float residue
+on a carrier could appear periodic. The implementation was changed to rank
+observed peaks using harmonic support and reject tiny transition variation;
+the final targeted tests passed. These adjustments remain heuristics, and the
+broader P2-G03 matrix has not been run.
+
+## Outstanding work
+
+Phase 2 is **not complete or qualified**. In particular:
+
+- The analyser and scheduling contract still lacks all specification-level
+  configurable budgets/deadlines and typed artefacts; session settings do not
+  persist. A noncooperative Java provider cannot be forcibly terminated safely.
+- Signal/noise/interference quality estimates, detailed wide sideband and
+  suppressed-carrier characterisation, continuous-time burst tracking and
+  full measured rate/correlation plots require further implementation and
+  validation. The present phase-model fit has a narrow applicability domain.
+- Rate estimation requires broader algorithms and the complete P2-G03
+  predeclared suite, including shaped signals, real streaming block partitions,
+  short/partial windows, drift, severe noise, ambiguous and near-Nyquist cases.
+- The full P2-G04 classifier and preregistered confusion matrix remain open,
+  including shaped BPSK/QPSK/OQPSK/8PSK, ASK/OOK/QAM, 2/4-FSK,
+  CPFSK/MSK/GMSK and AM/FM/PM, overlap and unknown cases. The matrix here uses
+  rectangular pulses, one seed per case and broad family compatibility; it
+  cannot justify the 90% gate. Do not equate compatible coarse alternatives
+  with resolved modulation order.
+- P2-G05 needs independently characterised captures; P2-G06 needs the
+  complete multi-session/slow-provider, CPU/allocation/latency and UI-impact
+  qualification on the specified reference workload and live hardware.
+  Cross-platform and Windows checks also remain open.
+
+
+The recorded class-matrix output is
+`PHASE2_SYNTHETIC_CLASS_MATRIX_RESULTS_20261226.csv`. On this small matrix,
+first-ranked labels were compatible with 8/8 cases at 30 dB, 6/8 at 12 dB,
+and 2/8 at 3 dB; all 8 cases at 12 dB had a compatible alternative in the
+first three. At 3 dB the remaining six cases had no compatible label, and the
+2/8 compatible outcomes were broad amplitude-varying labels. Compatibility
+includes unresolved composite families; these numbers are not a modulation-
+order accuracy or the P2-G04 acceptance result.
+
+## Verification run
+
+- Linux x86-64, Java 25.0.2, Maven 3.9.11, virtual X display:
+  `mvn clean verify` passed for the full reactor. Analysis ran 138 JUnit tests
+  and Inspector ran 44, without failures, errors or skips. This is a software
+  regression run, not real-capture or SDR-hardware qualification.
+- The standalone Inspector desktop smoke passed, including editing channel
+  bandwidth/rate bounds and rejecting stale evidence from the prior channel
+  generation or search configuration.
+- The independent API-only feature provider was freshly compiled and delivered
+  channel evidence with both the Java module path and the classpath.
+- The first clean attempt failed to resolve the Maven clean plugin because the
+  temporary proxy endpoint had changed. The proxy was refreshed and the full
+  clean run above passed. The earlier exploratory rate failures and their fixes
+  are recorded above, rather than counted as passing attempts.
