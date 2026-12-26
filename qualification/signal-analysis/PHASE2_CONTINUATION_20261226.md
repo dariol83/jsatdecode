@@ -377,3 +377,27 @@ Configurable deadlines do not complete the entire scheduling/artefact scope or
 Phase 2. Broader classifier and rate applicability, repeatability, temporal
 handling, the complete synthetic matrices, capture comparisons and hardware
 qualification remain open.
+
+## Shaping, SNR and drift diagnostic
+
+The preregistered 18-cell RRC BPSK sweep covers rolloffs 0.25/0.5, rates
+256/512/1024 symbols/s, nominal SNR 30/12/3 dB and a 30 Hz/s carrier drift.
+The output is `PHASE2_SYNTHETIC_SHAPED_RATE_SWEEP_20261226.csv`. An observed
+spectral top-three candidate and a cyclic-ordered frequency matched the known
+rate in 18/18 cells. Autocorrelation matched in 4/18 cells: 3/6 at 30 dB,
+1/6 at 12 dB and 0/6 at 3 dB. The cyclic frequencies are selected from spectral
+candidates and are not independent confirmation. The misses, one seed per cell,
+and lack of a single combined top-three ranking leave P2-G03 unqualified.
+
+A limited exploratory reduction of the autocorrelation peak threshold from 0.2
+to 0.05 changed the reused sweep's 12 dB autocorrelation matches from 1/6 to
+2/6, left its 3 dB matches at 0/6, and produced the same 6/64 noise-candidate
+count on the reused noise set. The change was not retained: it does not resolve
+the weak-signal problem and has not been independently qualified. The recorded
+CSV remains the result from the retained 0.2 threshold.
+
+Verification of the retained threshold and preregistered sweep:
+`mvn -o -pl analysis -am verify` passed under Java 25.0.2 with 162 analysis
+JUnit tests, without failures, errors or skips. The generated sweep CSV matched
+the stored result exactly. The whole reactor and hardware were not rerun for
+this diagnostic-only continuation.

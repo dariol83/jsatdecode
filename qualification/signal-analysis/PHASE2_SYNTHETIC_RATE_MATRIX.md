@@ -69,3 +69,18 @@ the final 8192 decimated IQ samples and the resulting rate evidence exactly,
 and check an observed candidate near 512 Hz. This tests deterministic streaming
 extractor partitioning for one signal and a fixed final window; it does not
 qualify asynchronous queueing or timing across dropped blocks.
+
+## Shaping, SNR and drift diagnostic (preregistered)
+
+Generate root-raised-cosine BPSK with rolloffs 0.25 and 0.5, span eight
+symbols, rates 256, 512 and 1024 symbols/s, 8192 samples at 8192 samples/s,
+carrier offset 73 Hz with a 30 Hz/s linear drift, and nominal SNR 30, 12 and
+3 dB relative to generated complex-signal power. Use seed
+`41000 + 100*rolloffIndex + 10*rateIndex + snrIndex`, one case per cell.
+Search 100–1500 Hz within a 2000 Hz channel. Record independently whether
+an observed spectral candidate, an autocorrelation candidate, or one of the
+three cyclic-ordered frequencies is within max(1%, 1 Hz) of the known rate.
+The per-method top-three lists are not a single combined top-three ranking.
+This matrix is diagnostic, not the complete P2-G03 acceptance set: it has
+one seed per cell and no queue drops, interference or independent pulse
+families. Failures must be retained in the report rather than excluded.
