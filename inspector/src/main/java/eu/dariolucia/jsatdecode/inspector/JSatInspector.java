@@ -240,15 +240,18 @@ public final class JSatInspector {
             submit(() -> {
                 int opened = 0;
                 try {
+                    if (offsets.size() != 1) throw new IllegalArgumentException("Select exactly one channel");
+                    if (!scannerRunning && !scannerSuspendedByChannel)
+                        throw new IllegalStateException("Start the scanner before opening a channel");
                     SignalScannerFactory.Session active = ensureAnalysisSession();
                     double rate = receiver.sampleRate();
-                    boolean verified = true;
-                    // The UI manages a single channel: opening a new one replaces the current one.
+                    double selectedOffset = offsets.getFirst();
+                    boolean verified = ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), selectedOffset, bandwidthHz);
+                    // Validate the new request before closing an existing channel.
+                    var selectedRequest = ChannelRequestPlanner.plan(rate, selectedOffset, bandwidthHz);
                     for (var existing : List.copyOf(active.channels())) active.closeChannel(existing.id());
                     for (int index = 0; index < offsets.size(); index++) {
-                        double offset = offsets.get(index);
-                        verified &= ChannelRequestPlanner.validateUsablePassband(receiver.monitoringSnapshot().values(), offset, bandwidthHz);
-                        var request = ChannelRequestPlanner.plan(rate, offset, bandwidthHz);
+                        var request = selectedRequest;
                         // UI-opened channels use an indefinite hold: they are never auto-dropped (§5.0 decision 7).
                         if (candidateIds.isEmpty()) active.openChannel(request);
                         else active.openCandidateChannel(request, candidateIds.get(index), 0);
@@ -388,6 +391,25 @@ public final class JSatInspector {
                     onEdt(() -> window.setChannelBusy(false, "Exported " + path));
                 } catch (Exception e) {
                     LOG.log(System.Logger.Level.WARNING, "Channel export failed", e);
+                    onEdt(() -> window.setChannelBusy(false, "Export failed: " + e.getMessage()));
+                }
+            });
+        }
+
+        @Override
+        public void exportFeatures(long id, Path path) {
+            window.setChannelBusy(true, "Exporting RF evidence...");
+            submit(() -> {
+                try {
+                    var active = discovery;
+                    if (active == null || receiver == null) throw new IllegalStateException("Channel no longer exists");
+                    var snapshot = active.latestFeatures();
+                    var channel = active.channels().stream().filter(c -> c.id() == id).findFirst().orElseThrow();
+                    if (snapshot == null || snapshot.channelId() != id) throw new IllegalStateException("RF evidence is not available");
+                    FeatureExport.write(path, snapshot, channel, receiver.settings().sourceId());
+                    onEdt(() -> window.setChannelBusy(false, "Exported " + path));
+                } catch (Exception e) {
+                    LOG.log(System.Logger.Level.WARNING, "RF evidence export failed", e);
                     onEdt(() -> window.setChannelBusy(false, "Export failed: " + e.getMessage()));
                 }
             });
@@ -570,6 +592,7 @@ public final class JSatInspector {
                     window.displayChannels(scanner.channels());
                     scanner.monitorChannel(window.selectedChannelId());
                     window.displayChannelSpectrum(scanner.latestChannelSpectrum());
+                    window.displayFeatures(scanner.latestFeatures());
                     window.setAnalysisDrops(drops, scanner.load());
                 }
                 catch (RuntimeException e) {

@@ -1,5 +1,11 @@
 # Qualification test record
 
+## 2026-12-26: initial Phase 2 and channel bandwidth
+
+See [`qualification/signal-analysis/PHASE2_IMPLEMENTATION_20261226.md`](qualification/signal-analysis/PHASE2_IMPLEMENTATION_20261226.md)
+for the implemented slice, verification and outstanding Phase 2 requirements.
+Phase 2 is not complete or qualified.
+
 ## 2026-12-25: single-channel UI, one-shot channel dialog, sensitivity control
 
 UI changes per user review: (1) **Open channel...** is now a single dialog with

@@ -305,8 +305,10 @@ The following decisions supersede conflicting Phase 1 wording in §§3–5:
    independent and do not follow unrelated candidates.
 6. Candidate activity uses the existing sampled-window pattern and fraction.
    It is not a continuous-time duty cycle and does not claim burst boundaries.
-7. Opening a channel through the Inspector UI (manual offset or a selected
-   candidate row) suspends the wideband scanner — the scanner does not need to
+7. The user starts the scanner before opening a channel. The Inspector UI manages
+   one channel at a time; opening another replaces the current channel. Opening
+   a channel through the Inspector UI (manual offset or a selected candidate row)
+   suspends the wideband scanner — the scanner does not need to
    run while a user-activated channel is active; closing the last open channel
    resumes scanning if it was active before the suspension. A user-activated
    channel is never auto-dropped: it persists even when its signal

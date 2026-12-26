@@ -78,6 +78,26 @@ class ChannelBankTest {
         assertThrows(IllegalArgumentException.class, () -> bank.history(candidateChannel));
     }
 
+    @Test void changingBandwidthChangesActualExtractedTonePower() {
+        int rate = 64000, n = 16384;
+        var bank = new ChannelBank(rate, 1, 131072);
+        long id = bank.add(new ChannelBank.Config(0, 4000, 4, 255, 8192));
+        float[] iq = new float[n * 2];
+        for (int i = 0; i < n; i++) {
+            double a = 2 * Math.PI * 2000 * i / rate, b = 2 * Math.PI * 8000 * i / rate;
+            iq[2*i] = (float) (Math.cos(a) + Math.cos(b));
+            iq[2*i+1] = (float) (Math.sin(a) + Math.sin(b));
+        }
+        bank.process(new ComplexSampleBlock(iq, n, 0, 0, rate));
+        double narrow = bank.statuses().getFirst().latestMeanPower();
+        assertEquals(1, narrow, .03, "narrow filter rejects the 8 kHz tone");
+        assertTrue(bank.reconfigureChannel(id, new ChannelBank.Config(0, 20000, 1, 127, 8192)));
+        bank.process(new ComplexSampleBlock(iq, n, n, 250_000_000L, rate));
+        double wide = bank.statuses().getFirst().latestMeanPower();
+        assertEquals(2, wide, .03, "wide filter passes both tones");
+        assertEquals(20000, bank.statuses().getFirst().config().bandwidthHz());
+    }
+
     @Test void reconfigureKeepsIdAndCandidateBindingAndRestartsHistory() {
         var bank = new ChannelBank(8000, 2, 32768);
         long manual = bank.add(new ChannelBank.Config(1000, 600, 4, 127, 1024));

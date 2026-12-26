@@ -84,6 +84,7 @@ class DiscoveryLifecycleDesktopTest {
         field(controller, "scannerRunning").setBoolean(controller, true);
         var window = (InspectorWindow) field(controller, "window").get(controller);
         var openButton = (JButton) field(window, "openChannel").get(window);
+        var busyField = field(window, "channelBusy");
         var management = (ScheduledExecutorService) field(controller, "management").get(controller);
         try {
             SwingUtilities.invokeAndWait(() -> {
@@ -95,7 +96,10 @@ class DiscoveryLifecycleDesktopTest {
             assertTimeoutPreemptively(Duration.ofSeconds(3), () -> {
                 while (true) {
                     AtomicReference<Boolean> recovered = new AtomicReference<>();
-                    SwingUtilities.invokeAndWait(() -> recovered.set(openButton.isEnabled()));
+                    SwingUtilities.invokeAndWait(() -> {
+                        try { recovered.set(!busyField.getBoolean(window) && !openButton.isEnabled()); }
+                        catch (IllegalAccessException e) { throw new AssertionError(e); }
+                    });
                     if (recovered.get()) break;
                     Thread.sleep(10);
                 }
@@ -230,6 +234,11 @@ class DiscoveryLifecycleDesktopTest {
                     while (session.latestChannelSpectrum() == null && session.failure() == null) Thread.sleep(5);
                 });
                 assertNotNull(session.latestChannelSpectrum(), "channel spectrum preview missing while scanning suspended");
+                assertTimeoutPreemptively(Duration.ofSeconds(10), () -> {
+                    while (session.latestFeatures() == null && session.failure() == null) Thread.sleep(5);
+                });
+                assertNotNull(session.latestFeatures(), "channel RF evidence missing while scanning suspended");
+                assertTrue(session.latestFeatures().results().stream().anyMatch(r -> r.providerId().equals("jsatdecode.rf.quality")));
                 assertTrue(session.channels().getFirst().retainedSamples() > 0, "channel baseband empty");
 
                 // Closing it resumes the scanner.

@@ -376,7 +376,8 @@ public final class InspectorWindowDesktopTest {
                 JTable table = descendants(dialog).stream().filter(JTable.class::isInstance)
                         .map(JTable.class::cast).findFirst().orElseThrow();
                 table.setRowSelectionInterval(0, 0);
-                table.getModel().setValueAt("600", 0, 1);
+                check(table.editCellAt(0, 1), "Bandwidth cell did not enter edit mode");
+                ((JTextField) table.getEditorComponent()).setText("600");
                 button(dialog, "OK").doClick();
             } catch (Throwable e) { failure.set(e); dialog.dispose(); }
         });

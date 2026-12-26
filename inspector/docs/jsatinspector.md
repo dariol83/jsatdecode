@@ -102,7 +102,7 @@ off by default. Choose a threshold appropriate to the source scaling; a high
 count is a possible clipping warning only when that level represents full scale.
 Samples between scanner windows are not included.
 
-Select candidate rows (or leave the table empty for a manual channel) with
+Start the scanner first. Select candidate rows (or leave the table empty for a manual channel) with
 **Open channel...**: a single dialog shows one editable row per candidate with
 offset and full usable passband (include the sidebands of interest), and opens
 the selected row. The UI manages a single channel: opening a new one replaces
@@ -112,8 +112,9 @@ channel rate, relative power, continuity generation and sampled occupancy) —
 not evidence of signal identity or continuous source reception.
 **Change channel...** modifies the open channel's offset and passband in one
 dialog. The extracted spectrum appears in the sidebar, relative to the
-channel centre; its dB values are uncalibrated. It waits for a complete window
-of non-transient samples. The channel plot keeps a minimum width and scrolls
+channel centre; its dB values are uncalibrated. Its horizontal span is the requested
+full passband, while the actual FFT-bin resolution still depends on the channel
+sample rate. It waits for a complete window of non-transient samples. The channel plot keeps a minimum width and scrolls
 horizontally, so it stays visible at any window width. Opening a channel (manual offset or a selected
 candidate row) pauses the scanner — the **Start scanner** toggle is disabled
 while a channel is active — and closing the last open channel resumes it if
@@ -129,7 +130,11 @@ as little-endian CF32 and creates a `.json` sidecar with rate, relative offset,
 input index, source-derived time, FIR delay and continuity generation. Existing
 files are not overwritten. The history is bounded and may contain startup
 transients identified in the metadata; this export is independent of the main
-IQ recorder. Analysis drops are shown separately from source and recorder
+IQ recorder. **RF evidence (experimental)** displays bounded sampled measurements and tentative
+modulation/rate alternatives for the open channel. These are not decoded bits or
+validated waveform identities. **Export RF evidence...** saves the current window's
+provenance and results as non-overwriting JSON. See the [RF feature notes](../../analysis/docs/phase2_rf_features.md)
+for methods, limits and remaining Phase 2 work. Analysis drops are shown separately from source and recorder
 diagnostics. See [analysis notes](../../analysis/README.md) for current limits.
 If the source delivers blocks larger than 131072 complex samples, lower its
 block size to enable analysis; those blocks are counted as analysis drops.

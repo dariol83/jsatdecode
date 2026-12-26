@@ -29,6 +29,25 @@ public final class SpectrumPanel extends JPanel {
     private List<Region> regions = List.of();
     private boolean autoRange = true;
     private double minimumDb = -150, maximumDb = 0;
+    private double frequencySpan = Double.NaN;
+
+    /** Sets the visible full frequency span in Hz around the centre; NaN
+     * restores the full sample-rate span. The FFT bins and their resolution are
+     * unchanged. Values wider than the current sample rate are clamped.
+     * Must be called on the EDT.
+     * @param spanHz positive finite full span, or NaN for the full input span
+     */
+    public void setFrequencySpan(double spanHz) {
+        MonitoringWindow.requireEdt();
+        if (!Double.isNaN(spanHz) && (!Double.isFinite(spanHz) || spanHz <= 0))
+            throw new IllegalArgumentException("Invalid frequency span");
+        frequencySpan = spanHz;
+        repaint();
+    }
+
+    private double visibleSpan(SpectrumFrame value) {
+        return Double.isNaN(frequencySpan) ? value.sampleRate() : Math.min(frequencySpan, value.sampleRate());
+    }
 
     void range(boolean automatic, int minimum, int maximum) {
         range(automatic, (double) minimum, maximum);
@@ -149,7 +168,7 @@ public final class SpectrumPanel extends JPanel {
                 || !Double.isFinite(frame.sampleRate()) || frame.sampleRate() <= 0
                 || event.getX() < LEFT || event.getX() > LEFT + width
                 || event.getY() < TOP || event.getY() > TOP + height) return null;
-        double offset = frame.sampleRate() * ((event.getX() - LEFT) / (double) width - 0.5);
+        double offset = visibleSpan(frame) * ((event.getX() - LEFT) / (double) width - 0.5);
         return String.format(Locale.ROOT, "Frequency: %.6f MHz | Offset from center: %+.3f kHz",
                 (frame.centerHz() + offset) / 1_000_000, offset / 1000);
     }
@@ -180,13 +199,14 @@ public final class SpectrumPanel extends JPanel {
                 g.setColor(Color.DARK_GRAY);
                 g.drawString(String.format(Locale.ROOT, "%.0f", high - (high - low) * i / 4), 20, y + 4);
             }
-            double scale = frame.absoluteFrequency() && frame.centerHz() >= 1e6 ? 1e6 : frame.sampleRate() >= 2000 ? 1000 : 1;
+            double span = visibleSpan(frame);
+            double scale = frame.absoluteFrequency() && frame.centerHz() >= 1e6 ? 1e6 : span >= 2000 ? 1000 : 1;
             String unit = scale == 1e6 ? "MHz" : scale == 1000 ? "kHz" : "Hz";
             for (int i = 0; i <= 4; i++) {
                 int x = LEFT + w * i / 4;
                 g.setColor(new Color(215, 222, 228));
                 g.drawLine(x, TOP, x, TOP + h);
-                double f = (frame.centerHz() + frame.sampleRate() * (i / 4.0 - 0.5)) / scale;
+                double f = (frame.centerHz() + span * (i / 4.0 - 0.5)) / scale;
                 String label = String.format(Locale.ROOT, scale == 1e6 ? "%.3f" : "%.1f", f);
                 int labelWidth = g.getFontMetrics().stringWidth(label);
                 int labelX = Math.max(4, Math.min(getWidth() - 4 - labelWidth, x - labelWidth / 2));
@@ -201,7 +221,8 @@ public final class SpectrumPanel extends JPanel {
             g.clipRect(LEFT, TOP, w + 1, h + 1);
             path.reset();
             for (int i = 0; i < frame.columns(); i++) {
-                double x = LEFT + frame.binAtColumn(i) * w / frame.fftSize();
+                double offset = (frame.binAtColumn(i) - frame.fftSize() / 2.0) * frame.sampleRate() / frame.fftSize();
+                double x = LEFT + (offset / span + 0.5) * w;
                 double y = TOP + (high - Math.max(low, Math.min(high, frame.dbAt(i)))) * h / (high - low);
                 if (i == 0) path.moveTo(x, y);
                 else path.lineTo(x, y);
@@ -209,13 +230,13 @@ public final class SpectrumPanel extends JPanel {
             g.setColor(new Color(0, 118, 160));
             g.draw(path);
             for (Region region : regions) {
-                Rectangle bounds = regionBounds(region, frame.sampleRate(), w, h);
+                Rectangle bounds = regionBounds(region, span, w, h);
                 if (bounds == null) continue;
                 g.setColor(region.suspect() ? new Color(200, 125, 0, 45) : new Color(0, 145, 80, 35));
                 g.fill(bounds);
                 g.setColor(region.suspect() ? new Color(165, 90, 0) : new Color(0, 120, 65));
                 g.draw(bounds);
-                int center = LEFT + (int) Math.round((region.centerOffsetHz() / frame.sampleRate() + 0.5) * w);
+                int center = LEFT + (int) Math.round((region.centerOffsetHz() / span + 0.5) * w);
                 g.drawLine(center, TOP, center, TOP + h);
                 g.drawString(region.label(), bounds.x + 2, bounds.y + 13);
             }

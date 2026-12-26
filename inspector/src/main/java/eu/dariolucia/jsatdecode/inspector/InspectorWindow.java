@@ -44,6 +44,7 @@ final class InspectorWindow extends JFrame {
         default void resetChannel(long id) { }
         default void reconfigureChannel(long id, double offsetHz, double bandwidthHz) { }
         default void exportChannel(long id, Path path) { }
+        default void exportFeatures(long id, Path path) { }
         void close(InspectorSettings settings);
     }
 
@@ -85,6 +86,7 @@ final class InspectorWindow extends JFrame {
     private final JButton resetChannel = new JButton("Reset selected channel");
     private final JButton retuneChannel = new JButton("Change channel...");
     private final JButton exportChannel = new JButton("Export selected channel...");
+    private final JButton exportFeatures = new JButton("Export RF evidence...");
     private final JLabel channelTitle = new JLabel("No channels");
     private final JLabel channelOffset = new JLabel(" ");
     private final JLabel channelPassband = new JLabel(" ");
@@ -98,6 +100,8 @@ final class InspectorWindow extends JFrame {
     private SignalScannerFactory.ChannelStatus activeChannel;
     private JSpinner sensitivity;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
+    private final JTextArea channelFeatures = new JTextArea("Waiting for channel evidence", 8, 24);
+    private eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot displayedFeatures;
     private final JToggleButton sidebarToggle = new JToggleButton("Hide settings");
     private final JLabel effectiveRate = new JLabel();
     private final JLabel status = new JLabel("Disconnected");
@@ -183,11 +187,15 @@ final class InspectorWindow extends JFrame {
                 initial.centerFrequency()), value -> columns = Math.max(1, Math.min(4096, value)));
         channelSpectrum = new SpectrumPanel("Selected channel (relative dB/bin)",
                 new SpectrumSettings(1024, WindowFunction.HANN, 4, 4, 1, -160, 20, 4096, Double.NaN), value -> { });
+        channelFeatures.setEditable(false);
+        channelFeatures.setLineWrap(true);
+        channelFeatures.setWrapStyleWord(true);
+        channelFeatures.setToolTipText("Relative, exploratory observations. Modulation and rate candidates are not validated decodes.");
         channelSpectrum.setPreferredSize(new Dimension(275, 190));
         // Keep the channel plot visible at any window width: the panel keeps a
         // minimum width and scrolls horizontally when the sidebar is narrow.
         channelSpectrum.setMinimumSize(new Dimension(240, 190));
-        channelSpectrum.setToolTipText("Relative to the selected channel centre; levels are not calibrated dBm.");
+        channelSpectrum.setToolTipText("Requested full passband around the channel centre. FFT resolution is set by the channel sample rate; levels are not calibrated dBm.");
         channelInfo.add(channelTitle);
         channelInfo.add(channelOffset);
         channelInfo.add(channelPassband);
@@ -280,6 +288,14 @@ final class InspectorWindow extends JFrame {
             if (!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".cf32"))
                 file = file.resolveSibling(file.getFileName() + ".cf32");
             actions.exportChannel(activeChannelId, file);
+        });
+        exportFeatures.addActionListener(event -> {
+            if (activeChannelId < 0 || displayedFeatures == null) { inputError(new IllegalArgumentException("No RF evidence available")); return; }
+            JFileChooser chooser = new JFileChooser(); chooser.setDialogTitle("Export RF evidence as JSON");
+            if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) return;
+            Path file = chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if (!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json")) file = file.resolveSibling(file.getFileName() + ".json");
+            actions.exportFeatures(activeChannelId, file);
         });
         browse.addActionListener(event -> chooseFolder());
         sourceSelector.addActionListener(event -> sourceChanged());
@@ -534,12 +550,14 @@ final class InspectorWindow extends JFrame {
             channelPower.setText(" ");
             channelState.setText(" ");
             channelSpectrum.apply(null);
+            displayFeatures(null);
         } else {
             var c = activeChannel;
             channelTitle.setText("Channel #" + c.id()
                     + (c.candidateId() == 0 ? " (manual)" : " (candidate " + c.candidateId() + ")"));
             channelOffset.setText("Offset: " + c.request().offsetHz() + " Hz from input centre");
             channelPassband.setText("Passband: " + c.request().bandwidthHz() + " Hz");
+            channelSpectrum.setFrequencySpan(c.request().bandwidthHz());
             channelRate.setText("Channel rate: " + c.sampleRate() + " sps");
             channelPower.setText("Relative power: " + c.latestMeanPower());
             channelState.setText("Generation " + c.generation() + " | occupied " + c.occupiedWindows()
@@ -559,6 +577,32 @@ final class InspectorWindow extends JFrame {
         requireEdt();
         channelSpectrum.apply(observation != null && observation.channelId() == selectedChannelId()
                 ? ChannelSpectrumView.frame(observation) : null);
+    }
+
+    void displayFeatures(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot value) {
+        requireEdt();
+        if (value != null && (activeChannel == null || value.channelId() != activeChannel.id()
+                || value.generation() != activeChannel.generation())) value = null;
+        if (value == displayedFeatures && (value != null || channelFeatures.getText().equals("Waiting for channel evidence"))) return;
+        displayedFeatures = value;
+        if (value == null) { channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
+        var text = new StringBuilder();
+        text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
+        for (var result : value.results()) {
+            text.append('\n').append(result.providerId()).append(" — ").append(result.status()).append('\n');
+            if (!result.explanation().isBlank()) text.append(result.explanation()).append('\n');
+            for (var measurement : result.measurements()) {
+                text.append(measurement.id()).append(": ").append(String.format(java.util.Locale.ROOT, "%.5g", measurement.value()))
+                        .append(' ').append(measurement.unit());
+                if (measurement.uncertainty() != null) text.append(" (resolution ±").append(String.format(java.util.Locale.ROOT, "%.3g", measurement.uncertainty())).append(')');
+                text.append(" — ").append(measurement.method()).append('\n');
+            }
+            for (var hypothesis : result.hypotheses()) text.append(hypothesis.status()).append(": ").append(hypothesis.family())
+                    .append(" — ").append(hypothesis.explanation()).append('\n');
+        }
+        channelFeatures.setText(text.toString());
+        channelFeatures.setCaretPosition(0);
+        updateEnabled();
     }
 
     void setAnalysisDrops(long dropped) {
@@ -606,6 +650,10 @@ final class InspectorWindow extends JFrame {
         table.setPreferredScrollableViewportSize(new Dimension(260, Math.max(40, 22 * model.getRowCount())));
         if (JOptionPane.showConfirmDialog(this, editor, "Open channel", JOptionPane.OK_CANCEL_OPTION,
                 JOptionPane.PLAIN_MESSAGE) != JOptionPane.OK_OPTION) return;
+        if (table.isEditing() && !table.getCellEditor().stopCellEditing()) {
+            inputError(new IllegalArgumentException("Finish editing the channel parameters"));
+            return;
+        }
         int row = table.getSelectedRow();
         if (row < 0) row = 0;
         try {
@@ -677,6 +725,9 @@ final class InspectorWindow extends JFrame {
         gaussianNoiseAssumed.addActionListener(event -> discoveryModel.setGaussianNoiseAssumed(gaussianNoiseAssumed.isSelected()));
         fullRow(panel, 13, gaussianNoiseAssumed);
         fullRow(panel, 14, retuneChannel);
+        fullRow(panel, 15, new JLabel("RF evidence (experimental)"));
+        fullRow(panel, 16, new JScrollPane(channelFeatures));
+        fullRow(panel, 17, exportFeatures);
         return panel;
     }
 
@@ -900,10 +951,12 @@ final class InspectorWindow extends JFrame {
                 && !connectionBusy && !sourceUpdating && !closing && !testing;
         discoverySettings.setEnabled(scannerConfigurable);
         sensitivity.setEnabled(scannerConfigurable);
-        openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing);
+        openChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing
+                && (scanning || channelActive));
         closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        exportFeatures.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive && displayedFeatures != null);
         retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         boolean folderEnabled = !storing && !recordingBusy && !closing && !testing;
         storageFolder.setEnabled(folderEnabled);

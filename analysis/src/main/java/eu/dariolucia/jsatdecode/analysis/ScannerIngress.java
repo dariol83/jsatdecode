@@ -44,7 +44,8 @@ public final class ScannerIngress implements AutoCloseable {
     private final AtomicReference<List<ChannelBank.Status>> channelStatuses = new AtomicReference<>(List.of());
     private final AtomicLong monitoredChannel = new AtomicLong(-1);
     private final AtomicReference<SignalScannerFactory.ChannelSpectrum> channelSpectrum = new AtomicReference<>();
-    private long workerChannel = -1, workerGeneration = -1, lastSpectrumEnd = -1;
+    private long workerChannel = -1, workerGeneration = -1, lastSpectrumEnd = -1, lastFeatureEnd = -1;
+    private volatile FeatureAnalysis featureAnalysis;
     private long workerRevision;
     private volatile Throwable failure;
     private volatile boolean closed;
@@ -178,6 +179,16 @@ public final class ScannerIngress implements AutoCloseable {
         return channelStatuses.get().stream().anyMatch(status -> status.id() == id && status.generation() == value.generation())
                 ? value : null;
     }
+    /** Latest features only for the currently monitored channel generation. */
+    public eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot latestFeatures() {
+        var engine = featureAnalysis;
+        if (engine == null) return null;
+        var value = engine.latest();
+        long id = monitoredChannel.get();
+        if (value == null || value.channelId() != id) return null;
+        return channelStatuses.get().stream().anyMatch(status -> status.id() == id && status.generation() == value.generation())
+                ? value : null;
+    }
     /** Number of offers rejected by this ingress. */
     public long droppedBlocks() { return dropped.get(); }
     /** Offers rejected because the producer could not acquire the bookkeeping lock immediately. */
@@ -227,6 +238,8 @@ public final class ScannerIngress implements AutoCloseable {
                 while ((command = commands.poll()) != null)
                     command.result.completeExceptionally(new IllegalStateException("Scanner stopped"));
             } finally { lock.unlock(); }
+            var engine = featureAnalysis;
+            if (engine != null) engine.close();
         }
     }
 
@@ -244,13 +257,26 @@ public final class ScannerIngress implements AutoCloseable {
             if (status == null) { workerChannel = -1; channelSpectrum.set(null); }
             else {
                 if (workerChannel != id || workerGeneration != status.generation()) {
-                    workerChannel = id; workerGeneration = status.generation(); lastSpectrumEnd = -1; channelSpectrum.set(null);
+                    workerChannel = id; workerGeneration = status.generation(); lastSpectrumEnd = -1; lastFeatureEnd = -1; channelSpectrum.set(null);
                 }
                 long end = Math.addExact(view.sampleIndex(), view.complexSamples());
                 long hop = Math.max(1, Math.round(view.sampleRate() / 4));
                 if (lastSpectrumEnd < 0 || end - lastSpectrumEnd >= hop) {
                     var value = channelBank.spectrum(id);
                     if (value != null && monitoredChannel.get() == id) { channelSpectrum.set(value); lastSpectrumEnd = end; }
+                }
+                long featureHop = Math.max(1, Math.round(view.sampleRate() / 2));
+                if (status.validSamples() >= 128 && (lastFeatureEnd < 0 || end - lastFeatureEnd >= featureHop)) {
+                    var window = channelBank.recent(id, 8192);
+                    float[] iq = new float[window.size() * 2];
+                    for (int i = 0; i < window.size(); i++) { iq[2*i] = window.i(i); iq[2*i+1] = window.q(i); }
+                    var data = new SignalScannerFactory.ChannelData(iq, window.firstInputIndex(), window.timestampNanos(),
+                            window.generation(), window.sampleRate(), window.decimation(), window.delayInputSamples(), window.transientSamples());
+                    var c = status.config();
+                    var request = new SignalScannerFactory.ChannelRequest(c.offsetHz(), c.bandwidthHz(), c.decimation(), c.taps(), c.historySamples());
+                    if (featureAnalysis == null) featureAnalysis = new FeatureAnalysis();
+                    featureAnalysis.offer(new eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Input(id, request, data));
+                    lastFeatureEnd = end;
                 }
             }
         }

@@ -220,6 +220,13 @@ public final class ChannelBank {
         return channel.window();
     }
 
+    /* Bounded tail snapshot, called only on the owning analysis worker. */
+    Window recent(long id, int limit) {
+        Channel channel = channels.get(id);
+        if (channel == null) throw new IllegalArgumentException("Unknown channel ID");
+        return channel.window(limit);
+    }
+
     /* Called on the analysis worker; startup-transient samples are excluded. */
     SignalScannerFactory.ChannelSpectrum spectrum(long id) {
         Channel channel = channels.get(id);
@@ -329,16 +336,19 @@ public final class ChannelBank {
         }
         Status status() { return new Status(id, config, size, size - transientCount(), generation, meanPower,
                 candidateId, holdWindows, missedWindows, observedWindows, occupiedWindows); }
-        Window window() {
-            float[] output = new float[size * 2];
-            int position = (write - size + config.historySamples()) % config.historySamples();
-            for (int n = 0; n < size; n++) {
+        Window window() { return window(size); }
+        Window window(int limit) {
+            int length = Math.min(size, limit), skipped = size - length;
+            float[] output = new float[length * 2];
+            int position = (write - length + config.historySamples()) % config.historySamples();
+            for (int n = 0; n < length; n++) {
                 output[2 * n] = ring[2 * position]; output[2 * n + 1] = ring[2 * position + 1];
                 if (++position == config.historySamples()) position = 0;
             }
-            long time = size == 0 ? 0 : Math.addExact(anchorTime, Math.round((firstIndex - anchorIndex) * 1e9 / inputRate));
-            return new Window(output, size == 0 ? 0 : firstIndex, time, generation, inputRate / config.decimation(),
-                    config.decimation(), config.taps() / 2, transientCount());
+            long first = length == 0 ? 0 : Math.addExact(firstIndex, (long) skipped * config.decimation());
+            long time = length == 0 ? 0 : Math.addExact(anchorTime, Math.round((first - anchorIndex) * 1e9 / inputRate));
+            return new Window(output, first, time, generation, inputRate / config.decimation(),
+                    config.decimation(), config.taps() / 2, Math.max(0, transientCount() - skipped));
         }
     }
 }

@@ -3,6 +3,15 @@ module eu.dariolucia.jsatdecode.analysis {
     requires transitive eu.dariolucia.jsatdecode.api;
     exports eu.dariolucia.jsatdecode.analysis;
     uses eu.dariolucia.jsatdecode.api.source.SampleSourceFactory;
+    uses eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory;
+    provides eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory with
+            eu.dariolucia.jsatdecode.analysis.QualityFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.ActivityFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.SpectralFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.RateFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.ModulationFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.PowerLineFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.HypothesisFeatureFactory;
     provides eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory
             with eu.dariolucia.jsatdecode.analysis.StandardScannerFactory;
 }

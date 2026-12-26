@@ -177,6 +177,8 @@ public interface SignalScannerFactory {
         default void monitorChannel(long id) { }
         /** Returns the latest immutable selected-channel spectrum, or null while unavailable. */
         default ChannelSpectrum latestChannelSpectrum() { return null; }
+        /** Returns the latest selected-channel feature snapshot, or null while unavailable. */
+        default SignalFeatureFactory.Snapshot latestFeatures() { return null; }
         /** Stops the worker and releases owned resources; may block. */
         @Override void close();
     }

@@ -1,0 +1,7 @@
+eu.dariolucia.jsatdecode.analysis.QualityFeatureFactory
+eu.dariolucia.jsatdecode.analysis.ActivityFeatureFactory
+eu.dariolucia.jsatdecode.analysis.SpectralFeatureFactory
+eu.dariolucia.jsatdecode.analysis.RateFeatureFactory
+eu.dariolucia.jsatdecode.analysis.ModulationFeatureFactory
+eu.dariolucia.jsatdecode.analysis.PowerLineFeatureFactory
+eu.dariolucia.jsatdecode.analysis.HypothesisFeatureFactory

@@ -1,0 +1,104 @@
+package eu.dariolucia.jsatdecode.api.analysis;
+
+import java.util.List;
+import java.util.Objects;
+
+/**
+ * Trusted, UI-independent factory for bounded channel-IQ feature analysers.
+ * Implementations are discovered using ServiceLoader on the classpath or module
+ * path. A factory ID is stable and unique; incompatible or duplicate factories
+ * are not used. Instances are owned and called serially by one analysis worker.
+ */
+public interface SignalFeatureFactory {
+    /** Supported feature SPI version. */
+    int SPI_VERSION = 1;
+    /** Provider identity, requirements and limitations. */
+    Descriptor descriptor();
+    /** Creates an independently owned analyser instance. */
+    Analyser create();
+
+    /** Immutable identity and bounded input requirements. */
+    record Descriptor(String id, String name, String version, int spiVersion,
+                      int minimumSamples, int maximumSamples, String limitations) {
+        /** Validates identity and input bounds. */
+        public Descriptor {
+            Objects.requireNonNull(id); Objects.requireNonNull(name); Objects.requireNonNull(version); Objects.requireNonNull(limitations);
+            if (id.isBlank() || name.isBlank() || version.isBlank() || spiVersion < 1
+                    || minimumSamples < 1 || maximumSamples < minimumSamples || maximumSamples > 65536)
+                throw new IllegalArgumentException("Invalid feature descriptor");
+        }
+    }
+
+    /** One bounded immutable channel window and its filter metadata. */
+    record Input(long channelId, SignalScannerFactory.ChannelRequest channel,
+                 SignalScannerFactory.ChannelData samples) {
+        /** Validates channel identity and metadata. */
+        public Input {
+            if (channelId < 1) throw new IllegalArgumentException("Invalid channel ID");
+            Objects.requireNonNull(channel); Objects.requireNonNull(samples);
+        }
+    }
+
+    /** A numerical observation; uncertainty is a resolution or bound, not confidence. */
+    record Measurement(String id, double value, String unit, Double uncertainty, String method) {
+        /** Rejects non-finite quantities. */
+        public Measurement {
+            Objects.requireNonNull(id); Objects.requireNonNull(unit); Objects.requireNonNull(method);
+            if (id.isBlank() || !Double.isFinite(value) || uncertainty != null && (!Double.isFinite(uncertainty) || uncertainty < 0))
+                throw new IllegalArgumentException("Invalid feature measurement");
+        }
+    }
+
+    /** A non-validated, ordinal interpretation supported by measured features. */
+    record Hypothesis(String family, String status, String explanation) {
+        /** Validates the descriptive hypothesis. */
+        public Hypothesis { Objects.requireNonNull(family); Objects.requireNonNull(status); Objects.requireNonNull(explanation); }
+    }
+
+    /** Immutable provider outcome. Unsupported and insufficient are not negative evidence. */
+    record Result(String providerId, String providerVersion, String status, String explanation,
+                  List<Measurement> measurements, List<Hypothesis> hypotheses) {
+        /** Defensively copies bounded result lists. */
+        public Result {
+            Objects.requireNonNull(providerId); Objects.requireNonNull(providerVersion); Objects.requireNonNull(status); Objects.requireNonNull(explanation);
+            measurements = List.copyOf(measurements); hypotheses = List.copyOf(hypotheses);
+            if (measurements.size() > 128 || hypotheses.size() > 32) throw new IllegalArgumentException("Feature result too large");
+        }
+        /** Creates a result whose version will be supplied by the owning engine. */
+        public Result(String providerId, String status, String explanation, List<Measurement> measurements, List<Hypothesis> hypotheses) {
+            this(providerId, "unknown", status, explanation, measurements, hypotheses);
+        }
+    }
+
+    /** Feature worker. Calls are serialized; input is never retained or modified. */
+    interface Analyser extends AutoCloseable {
+        /** Analyses one already acquired bounded window without waiting on hardware. */
+        Result analyse(Input input);
+        /** Clears incremental state at a channel discontinuity. */
+        default void reset() { }
+        /** Releases provider resources. */
+        @Override default void close() { }
+    }
+
+    /** Optional second-stage provider. Receives only bounded immutable results
+     * from the same observation, after individual providers have run. It must
+     * distinguish unavailable inputs from refuting evidence and must not invoke
+     * other providers. The engine executes it under the same time budget. */
+    interface FusionAnalyser extends Analyser {
+        /** Combines observations from this window, or returns null when not applicable. */
+        Result combine(List<Result> evidence);
+    }
+
+    /** Snapshot provenance and immutable per-provider observations. */
+    record Snapshot(long channelId, long generation, long firstInputIndex, long timestampNanos,
+                    double sampleRate, int sampleCount, int transientSamples, int delayInputSamples, List<Result> results) {
+        /** Validates the window identity and copies the result list. */
+        public Snapshot {
+            if (channelId < 1 || generation < 0 || firstInputIndex < 0 || !Double.isFinite(sampleRate) || sampleRate <= 0 || sampleCount < 1 || sampleCount > 65536
+                    || transientSamples < 0 || transientSamples > sampleCount || delayInputSamples < 0)
+                throw new IllegalArgumentException("Invalid feature snapshot");
+            results = List.copyOf(results);
+            if (results.size() > 64) throw new IllegalArgumentException("Too many feature results");
+        }
+    }
+}
