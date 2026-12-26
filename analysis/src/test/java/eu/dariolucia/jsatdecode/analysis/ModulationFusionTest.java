@@ -3,12 +3,24 @@ package eu.dariolucia.jsatdecode.analysis;
 import eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory;
 import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory;
 import java.util.ArrayList;
+import java.util.List;
 import java.util.Random;
 import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 /** Fixed high-SNR rectangular-pulse sanity cases; not a full classifier matrix. */
 class ModulationFusionTest {
+    @Test void highAmplitudeVariationDoesNotDiscardStrongPskEvidence() {
+        var m=List.of(new SignalFeatureFactory.Measurement("envelope.coefficient_of_variation",.4,"ratio",null,"fixture"),
+                new SignalFeatureFactory.Measurement("phase_increment.coherence",.6,"ratio",null,"fixture"),
+                new SignalFeatureFactory.Measurement("power2.peak_to_median",35,"dB",null,"fixture"),
+                new SignalFeatureFactory.Measurement("power2.peak_fraction",.28,"fraction",null,"fixture"));
+        var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(
+                List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",m,List.of())));
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("PSK family") && h.status().equals("ALTERNATIVE")));
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("Unknown or overlapping signals")));
+        assertTrue(result.hypotheses().stream().noneMatch(h->h.status().equals("VALIDATED")));
+    }
     @Test void negativeInputsNeverBecomeValidated() {
         int n=4096, rate=8192;
         for (int kind=0;kind<4;kind++) {

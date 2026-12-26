@@ -17,7 +17,7 @@ class PhaseTwoClassMatrixTest {
     private static final int N=8192, FS=8192, SPS=16;
 
     @Test void reportFixedSyntheticClassMatrixWithoutClaimingValidation() throws Exception {
-        var csv=new StringBuilder("family,snr_db,first_compatible_rank,exact_present,ordered_hypotheses\n");
+        var csv=new StringBuilder("family,snr_db,first_compatible_rank,exact_present,envelope_cv,power2_fraction,power4_fraction,power8_fraction,ordered_hypotheses\n");
         for(int family=0;family<FAMILIES.length;family++) for(int snrIndex=0;snrIndex<SNRS.length;snrIndex++) {
             float[] iq=generate(family,SNRS[snrIndex],new Random(20261226L+family*100+snrIndex));
             var request=new SignalScannerFactory.ChannelRequest(0,3000,1,127,N);
@@ -37,10 +37,18 @@ class PhaseTwoClassMatrixTest {
             if(SNRS[snrIndex]==30)
                 assertEquals(1,compatible,FAMILIES[family]+" high-SNR coarse-family regression: "+names);
             csv.append(FAMILIES[family]).append(',').append(SNRS[snrIndex]).append(',').append(compatible).append(',')
-                    .append(exact).append(",\"").append(String.join(" | ",names).replace("\"","\"\"")).append("\"\n");
+                    .append(exact).append(',').append(value(results,"envelope.coefficient_of_variation")).append(',')
+                    .append(value(results,"power2.peak_fraction")).append(',').append(value(results,"power4.peak_fraction")).append(',')
+                    .append(value(results,"power8.peak_fraction")).append(",\"")
+                    .append(String.join(" | ",names).replace("\"","\"\"")).append("\"\n");
         }
         Path output=Path.of("target","phase2-class-matrix.csv");Files.createDirectories(output.getParent());Files.writeString(output,csv);
         assertEquals(1+FAMILIES.length*SNRS.length,csv.toString().lines().count());
+    }
+
+    private static String value(List<SignalFeatureFactory.Result> results,String id) {
+        return results.stream().flatMap(r->r.measurements().stream()).filter(m->m.id().equals(id))
+                .map(m->Double.toString(m.value())).findFirst().orElse("");
     }
 
     private static boolean compatible(String actual,String label) {

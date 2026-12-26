@@ -142,3 +142,28 @@ and Inspector 45, with no failures, errors or skips; the separate Inspector
 desktop smoke also passed. The paced scanner-on load checks reported analysis
 drops under this shared-host load; their passing assertions do not qualify
 Phase 2 performance or demonstrate no impact on acquisition.
+
+## Further continuation: weak-signal hypothesis retention
+
+A diagnostic repeat recorded the envelope coefficient of variation and the
+N-th-power spectral peak fractions alongside each class result. At 3 dB, the
+BPSK fixture had high amplitude variation but a concentrated second-power line;
+the previous combiner discarded the PSK interpretation solely because of the
+amplitude variation. The combiner now retains a coarse PSK alternative when a
+concentrated power line is observed, retains an FSK/FM/PM alternative when the
+frequency distribution supports it, and explicitly lists unknown or overlapping
+signals. These observations can also be produced by other signals or
+interference; they are not validated family identifications.
+
+The diagnostic rerun is recorded in
+`PHASE2_SYNTHETIC_CLASS_MATRIX_NOISY_20261226.csv`. On this same, non-independent
+fixture set, 30 dB still has 8/8 compatible at rank 1, 12 dB has 6/8 at rank 1
+and 8/8 within three, while 3 dB has 2/8 at rank 1 and 4/8 within three. At
+3 dB the BPSK result is an unresolved PSK alternative at rank 2; 4-FSK is an
+unresolved FSK/FM/PM alternative at rank 2. QPSK, 8PSK, OQPSK and 2-FSK still
+have no compatible family in the returned list. This is a regression fixture,
+not independent validation or qualification of the ranking changes.
+
+Verification of the weak-signal change: `mvn -pl analysis -am verify` passed
+on Java 25.0.2; the analysis module ran 141 JUnit tests without failures,
+errors or skips. This software regression run does not close P2-G04.

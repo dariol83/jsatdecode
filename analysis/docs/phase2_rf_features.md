@@ -117,8 +117,10 @@ Current providers, their scope and limitations:
 - **Exploratory fusion:** an independent provider consumes the immutable primary
   measurements from the same window and emits ordinal CW, PSK-order and broad
   FSK/FM/PM or amplitude-varying alternatives when simple evidence thresholds
-  are met. Missing evidence yields inconclusive. Line strengths are correlated
-  and the alternatives are not calibrated or qualified classifications.
+  are met. With high amplitude variation, concentrated power-line or frequency
+  evidence is retained as a coarse alternative alongside an explicit unknown or
+  overlap outcome. Missing evidence yields inconclusive. Line strengths are
+  correlated and the alternatives are not calibrated or qualified classifications.
 
 The optional JSON RF evidence export is versioned, refuses overwrites, records
 channel/filter and window provenance, provider versions, measurements,
