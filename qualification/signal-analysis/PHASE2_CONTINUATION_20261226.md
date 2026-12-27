@@ -599,3 +599,11 @@ tests, no failures/errors/skips), followed by successful focused tests after
 ensuring optional output groups are atomic. These results do not qualify other
 signal families, shaped/noisy signals, full-reactor behavior or performance.
 Phase 2 implementation and qualification remain open.
+
+After the cyclic-grid change, `mvn -o -pl inspector -am verify` and the
+separate Inspector desktop smoke passed under Java 25 with a virtual X display:
+179 analysis and 48 Inspector JUnit tests, with one hardware-dependent HackRF
+test skipped. The paced scanner-on run recorded 457 CF32 and one CS16 dropped
+analysis offers. This shared-host run does not isolate the cost of the new
+cyclic search or establish P2-G06; controlled profiling and hardware
+qualification remain required.
