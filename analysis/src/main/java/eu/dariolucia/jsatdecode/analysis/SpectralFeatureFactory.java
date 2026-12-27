@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Narrow spectral peaks and tentative symmetric relationships, relative to channel centre. */
 public final class SpectralFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.3", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.4", SPI_VERSION,
             512,8192,"A narrow spectral peak or symmetric pair does not establish a common transmitter or PM model"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -31,6 +31,7 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
         var m=new ArrayList<Measurement>();
         m.addAll(FlatNoiseObservation.measure(psd,input.channel().bandwidthHz()));
         addBandEnergyShape(psd,input.channel().bandwidthHz(),m);
+        addCentredPair(psd,peaks,spacing,m);
         if(peaks.isEmpty() || !(floor>0))return new Result(descriptor().id(),"INCONCLUSIVE","No peak exceeds ten times the median spectral density; any noise estimate is conditional on its stated model",m,List.of());
         int carrier=peaks.getFirst();
         m.add(new Measurement("peak.offset",psd.frequencyOffset(carrier),"Hz",spacing,"strongest local FFT peak relative to channel centre"));
@@ -59,6 +60,24 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
     }
     private static double integratedPeak(PowerSpectrum.Result spectrum, int bin, double spacing) {
         return (spectrum.density(bin-1)+spectrum.density(bin)+spectrum.density(bin+1))*spacing;
+    }
+    private static void addCentredPair(PowerSpectrum.Result spectrum,List<Integer> peaks,double spacing,List<Measurement> out) {
+        int centre=spectrum.size()/2,left=-1,right=-1;double best=0;
+        for(int a=0;a<peaks.size();a++)for(int b=a+1;b<peaks.size();b++) {
+            int l=Math.min(peaks.get(a),peaks.get(b)),r=Math.max(peaks.get(a),peaks.get(b));
+            if(l>=centre-2 || r<=centre+2 || Math.abs((centre-l)-(r-centre))>2)continue;
+            double score=Math.min(spectrum.density(l),spectrum.density(r));
+            if(score>best){best=score;left=l;right=r;}
+        }
+        if(left<0)return;
+        String method="symmetric peaks around channel centre; may be unrelated carriers or interference, not proof of suppressed carrier";
+        out.add(new Measurement("centred_pair.left_offset",spectrum.frequencyOffset(left),"Hz",spacing,method));
+        out.add(new Measurement("centred_pair.right_offset",spectrum.frequencyOffset(right),"Hz",spacing,method));
+        out.add(new Measurement("centred_pair.spacing",(spectrum.frequencyOffset(right)-spectrum.frequencyOffset(left))/2,"Hz",spacing,method));
+        double pair=integratedPeak(spectrum,left,spacing)+integratedPeak(spectrum,right,spacing);
+        double centrePower=integratedPeak(spectrum,centre,spacing);
+        if(pair>0 && centrePower>0)out.add(new Measurement("centred_pair.centre_to_pair_power",10*Math.log10(centrePower/pair),"dB",null,
+                "three Hann bins per peak and centre; no noise subtraction; "+method));
     }
     private static void addBandEnergyShape(PowerSpectrum.Result spectrum,double bandwidth,List<Measurement> out) {
         double half=Math.min(bandwidth,spectrum.sampleRate())/2, total=0;

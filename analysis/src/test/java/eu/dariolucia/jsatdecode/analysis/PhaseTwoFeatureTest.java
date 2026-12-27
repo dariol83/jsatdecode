@@ -10,6 +10,24 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Deterministic generated RF checks, not a real-capture qualification. */
 class PhaseTwoFeatureTest {
+    @Test void centredSymmetricPairIsReportedWithoutClaimingCommonOrigin() {
+        int n=8192,rate=8192;float[] iq=new float[n*2];var random=new Random(41231);
+        for(int i=0;i<n;i++) {double p=2*Math.PI*512*i/rate;
+            iq[2*i]=(float)(Math.cos(p)+Math.cos(-p)+.001*random.nextGaussian());
+            iq[2*i+1]=(float)(Math.sin(p)+Math.sin(-p)+.001*random.nextGaussian());}
+        var result=new SpectralFeatureFactory().create().analyse(input(iq,rate,2000));
+        assertEquals(-512,measurement(result,"centred_pair.left_offset"),1);
+        assertEquals(512,measurement(result,"centred_pair.right_offset"),1);
+        assertTrue(measurement(result,"centred_pair.centre_to_pair_power")< -30);
+        assertTrue(result.measurements().stream().filter(m->m.id().equals("centred_pair.spacing"))
+                .allMatch(m->m.method().contains("not proof")));
+        assertTrue(result.hypotheses().isEmpty());
+        var evidence=java.util.List.of(result,new ModulationFeatureFactory().create().analyse(input(iq,rate,2000)),
+                new PowerLineFeatureFactory().create().analyse(input(iq,rate,2000)));
+        var combined=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(evidence);
+        assertTrue(combined.hypotheses().stream().anyMatch(h->h.family().equals("Suppressed-carrier or independent tones")
+                && h.status().equals("ALTERNATIVE")));
+    }
     @Test void rateRepeatabilityUsesOnlySeparateSameConfigurationWindows() {
         int n=8192,rate=8192;float[] iq=new float[n*2];var random=new Random(5119);int bit=1;
         for(int i=0;i<n;i++){if(i%16==0)bit=random.nextBoolean()?1:-1;iq[2*i]=bit;}

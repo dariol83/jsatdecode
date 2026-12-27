@@ -84,6 +84,10 @@ Current providers, their scope and limitations:
   complex Gaussian noise with a noise-dominated median; the code does not
   verify those conditions. A filled band, filtering, interference and short
   windows can bias the result; it is not calibrated dBm or validated SNR.
+  Independently of which peak is strongest, a symmetric pair around channel
+  centre is reported with its offsets and centre-to-pair power ratio when both
+  peaks are resolved. It may be a suppressed-carrier pattern, independent
+  tones or interference; channel-centre uncertainty can hide a real pair.
   For separated narrow peaks, the centre-to-pair
   ratio integrates three Hann bins per peak, without noise subtraction; it is
   not the power of wide sidebands and does not establish a common source. A

@@ -55,6 +55,9 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                 h.add(new Hypothesis("Sinusoidal FM/PM","ALTERNATIVE","A conditional single-tone phase model fits; the phase trajectory cannot distinguish physical FM from PM"));
             if(cv>=.30 && value(evidence,"symmetric_pair.spacing")!=null)
                 h.add(new Hypothesis("AM or symmetric multitone","ALTERNATIVE","Amplitude variation and symmetric peaks are compatible with AM or unrelated signals"));
+            Double centreRatio=value(evidence,"centred_pair.centre_to_pair_power");
+            if(centreRatio!=null && centreRatio< -10)
+                h.add(new Hypothesis("Suppressed-carrier or independent tones","ALTERNATIVE","A channel-centred symmetric pair has weak centre power; unrelated signals and frequency offset remain possible"));
             return new Result(descriptor().id(),"CANDIDATE","Ordinal exploratory alternatives; correlated features are not independent and no probabilities are calibrated",List.of(),h);
         }
         private Double value(List<Result> results,String id) {

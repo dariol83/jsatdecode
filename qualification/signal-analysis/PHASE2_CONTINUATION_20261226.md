@@ -421,3 +421,19 @@ verify` passed with Java 25.0.2: 163 analysis JUnit tests, no failures, errors
 or skips. The full Inspector reactor and hardware were not rerun for this
 provider-only change. Other Phase 2 implementation and qualification gaps listed
 above remain open.
+
+## Further continuation: centred symmetric-peak evidence
+
+The spectral provider now reports a resolved pair symmetric about the selected
+channel centre independently of which peak is strongest. It reports both offsets,
+spacing and a three-bin centre-to-pair power ratio when defined. A weak centre
+may produce a tentative suppressed-carrier-or-independent-tones alternative;
+the pair is not proof of a common transmitter. Channel-centre offset, wide
+sidebands, interference and the lack of noise subtraction limit applicability.
+A deterministic two-tone fixture checks the offsets, weak centre ratio and
+unvalidated alternative. It does not qualify real suppressed-carrier signals.
+
+`mvn -o -pl analysis -am verify` passed under Java 25.0.2 with 164 analysis
+JUnit tests, without failures, errors or skips. The full Inspector reactor and
+hardware were not rerun for this provider-only change. The remaining Phase 2
+implementation and qualification gaps listed above remain open.
