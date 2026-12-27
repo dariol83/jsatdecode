@@ -11,12 +11,19 @@ import javax.swing.SwingUtilities;
 final class RateCorrelationPanel extends JPanel {
     private double[] values;
     private double maxLag;
+    private long channel=-1,generation=-1,revision=-1,observedSample=-1,lastSample=-1;
+    private boolean held;
     RateCorrelationPanel() {
         setPreferredSize(new Dimension(275,140));setMinimumSize(new Dimension(240,140));
-        setToolTipText("Linear correlation of the phase-change feature. Thirty-two sampled lags; peaks between samples are not shown.");
+        setToolTipText("Linear phase-change correlation; held plots show their original input sample. Export contains the current window only. Peaks between 32 sampled lags are not shown.");
     }
     void apply(SignalFeatureFactory.Snapshot snapshot) {
         if(!SwingUtilities.isEventDispatchThread())throw new IllegalStateException("EDT required");
+        boolean skipped=snapshot!=null && snapshot.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.rate") && r.status().equals("SKIPPED"));
+        if(skipped && values!=null && snapshot.channelId()==channel && snapshot.generation()==generation
+                && snapshot.configurationRevision()==revision && snapshot.firstInputIndex()>lastSample) {
+            held=true;lastSample=snapshot.firstInputIndex();repaint();return;
+        }
         values=null;maxLag=0;
         if(snapshot!=null)for(var result:snapshot.results())if(result.providerId().equals("jsatdecode.rf.rate")) {
             double[] data=new double[32];boolean[] seen=new boolean[32];int count=0;double max=0;
@@ -30,12 +37,18 @@ final class RateCorrelationPanel extends JPanel {
             }
             if(count==32&&max>1){values=data;maxLag=max;}
         }
+        held=false;
+        if(snapshot!=null && values!=null) {
+            channel=snapshot.channelId();generation=snapshot.generation();revision=snapshot.configurationRevision();observedSample=snapshot.firstInputIndex();lastSample=observedSample;
+        } else {channel=-1;observedSample=-1;lastSample=-1;}
         repaint();
     }
+    boolean isHeld() { return held; }
+    long observedSample() { return observedSample; }
     @Override protected void paintComponent(Graphics g) {
         super.paintComponent(g);int left=42,top=25,width=getWidth()-56,height=getHeight()-50;
         if(width<=0||height<=0)return;
-        g.setColor(Color.DARK_GRAY);g.drawString("Phase-change correlation",left,16);
+        g.setColor(Color.DARK_GRAY);g.drawString(held?"Correlation: sample "+observedSample+" (held)":"Phase-change correlation",left,16);
         if(values==null){g.drawString("Waiting for correlation data",left,top+height/2);return;}
         g.setColor(Color.LIGHT_GRAY);g.drawRect(left,top,width,height);g.drawLine(left,top+height/2,left+width,top+height/2);
         g.setColor(new Color(0,105,155));

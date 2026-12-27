@@ -11,6 +11,7 @@ import java.util.List;
 public final class RateFeatureFactory implements SignalFeatureFactory {
     @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.4", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
+    @Override public int windowStride() { return 2; }
     @Override public Analyser create() { return new RateAnalyser(); }
     private final class RateAnalyser implements Analyser {
         private final double[] recent=new double[8];

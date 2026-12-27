@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import static org.junit.jupiter.api.Assertions.*;
 
 class RateCorrelationPanelTest {
     @Test void paintsCompleteAndMissingCorrelation() throws Exception {
@@ -20,4 +21,27 @@ class RateCorrelationPanelTest {
             panel.apply(snapshot);panel.paint(image.getGraphics());panel.apply(null);panel.paint(image.getGraphics());
         });
     }
+    private static SignalFeatureFactory.Snapshot at(long channel,long generation,long index,long revision,SignalFeatureFactory.Result result) {
+        return new SignalFeatureFactory.Snapshot(channel,generation,index,0,8192,4096,0,63,
+                SignalFeatureFactory.RateSearch.automatic(),revision,List.of(result));
+    }
+    @Test void heldCorrelationKeepsOriginalProvenanceOnlyForMatchingNewerWindow() throws Exception {
+        var values=new ArrayList<SignalFeatureFactory.Measurement>();
+        values.add(new SignalFeatureFactory.Measurement("phase_change_autocorrelation.plot.max_lag",511,"samples",1.0,"measured"));
+        for(int i=0;i<32;i++)values.add(new SignalFeatureFactory.Measurement("phase_change_autocorrelation.plot.bin."+
+                String.format(Locale.ROOT,"%02d",i),Math.cos(i*.2),"ratio",null,"measured"));
+        var measured=new SignalFeatureFactory.Result("jsatdecode.rf.rate","OBSERVED","",values,List.of());
+        var skipped=new SignalFeatureFactory.Result("jsatdecode.rf.rate","SKIPPED","",List.of(),List.of());
+        javax.swing.SwingUtilities.invokeAndWait(()-> {
+            var panel=new RateCorrelationPanel();
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(1,2,456,3,skipped));
+            assertTrue(panel.isHeld());assertEquals(123,panel.observedSample());
+            panel.apply(at(1,2,300,3,skipped));assertFalse(panel.isHeld());assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(1,3,456,3,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(1,2,456,4,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(2,2,456,3,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(null);assertEquals(-1,panel.observedSample());
+        });
+    }
+
 }

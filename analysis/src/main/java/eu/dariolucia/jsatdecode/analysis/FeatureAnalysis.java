@@ -47,7 +47,11 @@ final class FeatureAnalysis implements AutoCloseable {
             for (String id : duplicates.stream().sorted().toList()) { factories.remove(id); issues.add(issue(id, "Duplicate provider ID")); }
             if (factories.isEmpty()) issues.add(issue("discovery", "No compatible feature providers available"));
             factories.entrySet().stream().sorted(java.util.Map.Entry.comparingByKey()).limit(64).forEach(entry -> {
-                try { providers.add(new Entry(entry.getValue().descriptor(), entry.getValue().create())); }
+                try {
+                    int stride=entry.getValue().windowStride();
+                    if(stride<1 || stride>64)throw new IllegalArgumentException("Feature window stride must be 1–64");
+                    providers.add(new Entry(entry.getValue().descriptor(), entry.getValue().create(),stride));
+                }
                 catch (RuntimeException e) { issues.add(issue(entry.getKey(), e.toString())); }
             });
             long lastId = -1, lastGeneration = -1, lastConfigurationRevision = -1;
@@ -56,17 +60,22 @@ final class FeatureAnalysis implements AutoCloseable {
                 if (input == null) { LockSupport.parkNanos(100_000_000L); continue; }
                 if (lastId != input.channelId() || lastGeneration != input.samples().generation()
                         || lastConfigurationRevision != input.configurationRevision()) {
-                    for (var p : providers) p.resetNeeded = true;
+                    for (var p : providers) {p.resetNeeded = true;p.windowIndex=0;}
                     lastId=input.channelId(); lastGeneration=input.samples().generation(); lastConfigurationRevision=input.configurationRevision();
                 }
                 long providerBudgetMs=input.providerBudget().milliseconds();
                 var results = new ArrayList<>(issues);
                 for (var p : providers) {
+                    p.ranCurrent=false;
                     if (closed) break;
                     if (p.disabled) { results.add(issue(p.descriptor.id(), p.failure)); continue; }
                     int valid = input.samples().size() - input.samples().transientSamples();
                     if (valid < p.descriptor.minimumSamples() || input.samples().size() > p.descriptor.maximumSamples()) {
                         results.add(new SignalFeatureFactory.Result(p.descriptor.id(), "INSUFFICIENT", "Window outside provider bounds", List.of(), List.of())); continue;
+                    }
+                    if(p.windowIndex++ % p.stride != 0) {
+                        results.add(new SignalFeatureFactory.Result(p.descriptor.id(),p.descriptor.version(),"SKIPPED",
+                                "Provider scheduled every "+p.stride+" eligible windows; no earlier evidence reused",List.of(),List.of()));continue;
                     }
                     boolean reset = p.resetNeeded;
                     p.resetNeeded = false;
@@ -77,6 +86,7 @@ final class FeatureAnalysis implements AutoCloseable {
                     try {
                         var result = java.util.Objects.requireNonNull(future.get(providerBudgetMs, java.util.concurrent.TimeUnit.MILLISECONDS), "Null feature result");
                         if (!p.descriptor.id().equals(result.providerId())) throw new IllegalStateException("Mismatched provider ID");
+                        p.ranCurrent=true;
                         results.add(new SignalFeatureFactory.Result(result.providerId(), p.descriptor.version(), result.status(),
                                 result.explanation(), result.measurements(), result.hypotheses()));
                     } catch (InterruptedException e) {
@@ -91,7 +101,7 @@ final class FeatureAnalysis implements AutoCloseable {
                 // One acyclic fusion pass over the same immutable primary observations.
                 var primary = List.copyOf(results);
                 for (var p : providers) {
-                    if (closed || p.disabled || !(p.analyser instanceof SignalFeatureFactory.FusionAnalyser fusion)) continue;
+                    if (closed || p.disabled || !p.ranCurrent || !(p.analyser instanceof SignalFeatureFactory.FusionAnalyser fusion)) continue;
                     var future = p.executor.submit(() -> fusion.combine(primary));
                     try {
                         var result = future.get(providerBudgetMs, java.util.concurrent.TimeUnit.MILLISECONDS);
@@ -138,9 +148,11 @@ final class FeatureAnalysis implements AutoCloseable {
     private static final class Entry {
         final SignalFeatureFactory.Descriptor descriptor; final SignalFeatureFactory.Analyser analyser;
         final java.util.concurrent.ExecutorService executor;
-        boolean disabled, resetNeeded; String failure;
-        Entry(SignalFeatureFactory.Descriptor descriptor, SignalFeatureFactory.Analyser analyser) {
+        final int stride; long windowIndex;
+        boolean disabled, resetNeeded, ranCurrent; String failure;
+        Entry(SignalFeatureFactory.Descriptor descriptor, SignalFeatureFactory.Analyser analyser,int stride) {
             this.descriptor=descriptor; this.analyser=java.util.Objects.requireNonNull(analyser);
+            this.stride=stride;
             this.executor=java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
                 Thread t = new Thread(r, "signal-feature-" + descriptor.id()); t.setDaemon(true); return t;
             });

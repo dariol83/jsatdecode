@@ -458,3 +458,31 @@ failed because the Maven jar plugin was not cached; the subsequent proxied
 tests, no failures, errors or skips. The full Inspector reactor and hardware
 were not rerun for this provider-only change. Other Phase 2 implementation and
 qualification gaps remain open.
+
+## Further continuation: provider cadence and plot provenance
+
+Feature factories can declare an eligible-window stride from 1 to 64; legacy
+providers default to one and the built-in rate provider uses two. The first
+eligible window after a channel, generation or configuration reset is analysed.
+The engine reports scheduled skips explicitly with no recycled measurements and
+does not execute a skipped provider's fusion pass. Inspector can hold the prior
+rate plots across skips, labels their original input sample, and clears them
+when channel, generation, configuration or sample order changes. Held plots
+are visual history only and are not exported as current-window evidence.
+
+Synthetic tests cover cadence, invalid strides, fusion, reset, and plot
+provenance and clearing. A provider compiled against the prior API delivered
+evidence on both the classpath and module path. Under Java 25.0.2 with a
+virtual X display, `mvn -pl inspector -am verify` passed: 169 analysis and 48
+Inspector JUnit tests; one hardware-dependent HackRF test was skipped. The
+separate Inspector desktop smoke passed. The full run preceded the final UI
+ordering guard; the focused panel tests were rerun after it. An earlier offline
+reactor run could not resolve an uncached dependency, and an ingress test was
+corrected to retry its intentionally nonblocking offer within a bounded time.
+
+The paced synthetic scanner-on tests still reported 1555 CF32 and 886 CS16
+analysis offer drops in this run. They do not establish the performance gate or
+prove the cadence removes acquisition impact. Wider classifier and estimator
+implementation, the complete synthetic qualification matrices, independently
+characterised captures, hardware, and reference-workload performance remain
+open. Phase 2 is not complete or qualified.

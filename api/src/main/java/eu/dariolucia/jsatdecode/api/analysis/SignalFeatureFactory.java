@@ -16,6 +16,10 @@ public interface SignalFeatureFactory {
     Descriptor descriptor();
     /** Creates an independently owned analyser instance. */
     Analyser create();
+    /** Process every Nth eligible window, starting with the first after reset.
+     * The standard engine accepts values from 1 to 64 and reports skipped
+     * windows explicitly instead of attributing older evidence to them. */
+    default int windowStride() { return 1; }
 
     /** Immutable identity and bounded input requirements. */
     record Descriptor(String id, String name, String version, int spiVersion,

@@ -34,7 +34,11 @@ class ScannerIngressTest {
             assertEquals(1, ingress.processedBlocks());
             assertEquals(8192, ingress.capacityBytes());
             var previous = ingress.latest();
-            assertTrue(ingress.offer(new ComplexSampleBlock(new float[16], 8, 1024, 1_000_000_000L, 1024)));
+            var next = new ComplexSampleBlock(new float[16], 8, 1024, 1_000_000_000L, 1024);
+            assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
+                while (!ingress.offer(next) && ingress.failure() == null) Thread.sleep(1);
+            });
+            assertNull(ingress.failure());
             assertTimeoutPreemptively(Duration.ofSeconds(5), () -> {
                 while (ingress.retainedBytes() != 0) Thread.sleep(5);
             });

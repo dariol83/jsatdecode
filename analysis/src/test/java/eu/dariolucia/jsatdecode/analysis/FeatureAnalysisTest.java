@@ -11,6 +11,56 @@ import org.junit.jupiter.api.Test;
 import static org.junit.jupiter.api.Assertions.*;
 
 class FeatureAnalysisTest {
+    @Test void scheduledProviderSkipsWithoutReusingOldEvidenceAndRestartsAfterGeneration() {
+        var calls=new AtomicInteger();
+        var scheduled=new SignalFeatureFactory() {
+            public Descriptor descriptor() {return new Descriptor("scheduled","scheduled","1",SPI_VERSION,1,8192,"test");}
+            public int windowStride() {return 2;}
+            public Analyser create() {return in->{calls.incrementAndGet();return ok("scheduled");};}
+        };
+        try(var engine=new FeatureAnalysis(List.of(scheduled))) {
+            for(int i=0;i<4;i++) {
+                long first=i*256L,gen=i==3?1:0;engine.offer(input(first,gen));
+                assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(engine.latest()==null || engine.latest().firstInputIndex()!=first)Thread.sleep(5);});
+                var result=engine.latest().results().getFirst();
+                assertEquals(i==1?"SKIPPED":"OBSERVED",result.status());
+                if(i==1)assertTrue(result.measurements().isEmpty());
+            }
+            assertEquals(3,calls.get());
+        }
+    }
+    @Test void invalidScheduleIsReportedAsUnavailable() {
+        var invalid=new SignalFeatureFactory() {
+            public Descriptor descriptor() {return new Descriptor("invalid","invalid","1",SPI_VERSION,1,8192,"test");}
+            public int windowStride() {return 0;}
+            public Analyser create() {throw new AssertionError("must not create invalid provider");}
+        };
+        try(var engine=new FeatureAnalysis(List.of(invalid))) {
+            engine.offer(input(0,0));
+            assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(engine.latest()==null)Thread.sleep(5);});
+            assertTrue(engine.latest().results().stream().anyMatch(r->r.providerId().equals("invalid")&&r.status().equals("UNAVAILABLE")));
+        }
+    }
+    @Test void skippedFusionProviderDoesNotCombineOtherWindows() {
+        var combinations=new AtomicInteger();
+        var factory=new SignalFeatureFactory() {
+            public Descriptor descriptor() {return new Descriptor("fusion","fusion","1",SPI_VERSION,1,8192,"test");}
+            public int windowStride() {return 2;}
+            public Analyser create() {return new FusionAnalyser() {
+                public Result analyse(Input input) {return ok("fusion");}
+                public Result combine(List<Result> results) {combinations.incrementAndGet();return ok("fusion");}
+            };}
+        };
+        try(var engine=new FeatureAnalysis(List.of(factory))) {
+            engine.offer(input(0,0));
+            assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(engine.latest()==null)Thread.sleep(5);});
+            assertEquals(1,combinations.get());
+            engine.offer(input(256,0));
+            assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(engine.latest().firstInputIndex()!=256)Thread.sleep(5);});
+            assertEquals(1,combinations.get());
+            assertEquals("SKIPPED",engine.latest().results().getFirst().status());
+        }
+    }
     @Test void concurrentWorkersKeepSignalAndProvenanceSeparate() {
         int n=2048;float[] a=new float[2*n],b=new float[2*n];
         for(int i=0;i<n;i++) {

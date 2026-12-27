@@ -400,3 +400,9 @@ averaging history, without reconnecting the source or interrupting recording.
 The preference is stored as `fft_averaging_domain=LINEAR_POWER` or `DB_POWER`;
 older preferences default to `LINEAR_POWER`. This matches SatDump's smoothing
 order, not its window or absolute FFT scaling.
+
+When a rate provider skips a scheduled analysis window, its plots may retain
+and label the previous measured curve with its original input sample. Held
+plots are cleared on a channel, generation or configuration change or when
+sample ordering is invalid. The RF evidence export contains the current
+snapshot only and does not include held plot data.

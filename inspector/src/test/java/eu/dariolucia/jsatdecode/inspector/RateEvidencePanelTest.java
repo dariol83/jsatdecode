@@ -29,4 +29,24 @@ class RateEvidencePanelTest {
             panel.paint(image.getGraphics());panel.apply(null);panel.paint(image.getGraphics());
         });
     }
+    private static SignalFeatureFactory.Snapshot at(long channel,long generation,long index,long revision,SignalFeatureFactory.Result result) {
+        return new SignalFeatureFactory.Snapshot(channel,generation,index,0,8192,4096,0,63,
+                SignalFeatureFactory.RateSearch.automatic(),revision,List.of(result));
+    }
+    @Test void heldSpectrumKeepsOriginalProvenanceOnlyForMatchingNewerWindow() throws Exception {
+        var measured=sample(32).results().get(0);
+        var skipped=new SignalFeatureFactory.Result("jsatdecode.rf.rate","SKIPPED","",List.of(),List.of());
+        javax.swing.SwingUtilities.invokeAndWait(()-> {
+            var panel=new RateEvidencePanel();
+            panel.apply(at(1,2,123,3,measured));
+            panel.apply(at(1,2,456,3,skipped));
+            assertTrue(panel.isHeld());assertEquals(123,panel.observedSample());
+            panel.apply(at(1,2,300,3,skipped));assertFalse(panel.isHeld());assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(1,3,456,3,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(1,2,456,4,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(at(2,2,456,3,skipped));assertEquals(-1,panel.observedSample());
+            panel.apply(at(1,2,123,3,measured));panel.apply(null);assertEquals(-1,panel.observedSample());
+        });
+    }
+
 }

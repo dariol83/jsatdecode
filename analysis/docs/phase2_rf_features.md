@@ -40,6 +40,13 @@ contains identity, SPI version, minimum/maximum samples and limitations. The
 standard provider discovers at most 64 factories, orders them by ID, rejects
 duplicate IDs and isolates failures. The example in `analysis/examples/feature-provider`
 contains an independent provider with module and classpath registrations.
+Providers may declare a stride of 1–64 eligible processed windows; the default
+is one. The standard rate provider uses a stride of two, beginning with the
+first eligible window after a channel, generation or configuration reset. A
+skipped provider is reported as `SKIPPED` with no earlier measurements reused;
+coalesced input windows do not count as processed windows. Fusion providers are
+not invoked on windows where their own primary pass was skipped. This is a
+workload policy, not a measured performance guarantee.
 
 Current providers, their scope and limitations:
 
@@ -170,3 +177,8 @@ uncertainty, methods, statuses and explanatory hypotheses. Absolute RF centre
 is marked unknown rather than inferred. Channel IQ export remains separate.
 This implementation is an initial Phase 2 slice: it does not yet meet all
 required Phase 2 functionality or qualification gates; see the phase report.
+
+Rate plots in Inspector may hold the last measured curve during a scheduled
+skip. A held plot is marked with its original input sample; it is cleared when
+channel, generation, configuration or sample ordering changes. The feature
+snapshot and JSON export still contain only the current window's observations.

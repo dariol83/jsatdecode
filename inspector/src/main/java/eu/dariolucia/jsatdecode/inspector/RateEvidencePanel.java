@@ -12,14 +12,25 @@ import javax.swing.SwingUtilities;
 final class RateEvidencePanel extends JPanel {
     private static final Color PHASE=new Color(0,105,155), ENVELOPE=new Color(185,100,0);
     private Curve phase, envelope;
+    private long channel=-1,generation=-1,revision=-1,observedSample=-1,lastSample=-1;
+    private boolean held;
     RateEvidencePanel() {
         setPreferredSize(new Dimension(275,170));setMinimumSize(new Dimension(240,170));
         setBackground(new Color(246,248,250));
-        setToolTipText("Measured feature FFT power in 32 search-range buckets; vertical markers are observed top candidates, not validated symbol rates.");
+        setToolTipText("Measured feature FFT power in 32 search-range buckets; held plots show their original input sample. Export contains the current window only.");
     }
     void apply(SignalFeatureFactory.Snapshot snapshot) {
         if(!SwingUtilities.isEventDispatchThread())throw new IllegalStateException("EDT required");
+        boolean skipped=snapshot!=null && snapshot.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.rate") && r.status().equals("SKIPPED"));
+        if(skipped && (phase!=null || envelope!=null) && snapshot.channelId()==channel && snapshot.generation()==generation
+                && snapshot.configurationRevision()==revision && snapshot.firstInputIndex()>lastSample) {
+            held=true;lastSample=snapshot.firstInputIndex();repaint();return;
+        }
         phase=curve(snapshot,"phase_change");envelope=curve(snapshot,"envelope_change");repaint();
+        held=false;
+        if(snapshot!=null && (phase!=null || envelope!=null)) {
+            channel=snapshot.channelId();generation=snapshot.generation();revision=snapshot.configurationRevision();observedSample=snapshot.firstInputIndex();lastSample=observedSample;
+        } else {channel=-1;observedSample=-1;lastSample=-1;}
     }
     record Curve(double minimum,double maximum,double[] bins,Double candidate) { }
     static Curve curve(SignalFeatureFactory.Snapshot snapshot,String name) {
@@ -42,11 +53,13 @@ final class RateEvidencePanel extends JPanel {
         if(count!=32||min==null||max==null||max<=min)return null;
         return new Curve(min,max,bins,candidate);
     }
+    boolean isHeld() { return held; }
+    long observedSample() { return observedSample; }
     @Override protected void paintComponent(Graphics g) {
         super.paintComponent(g);
         int left=46,right=14,top=38,bottom=30,width=getWidth()-left-right,height=getHeight()-top-bottom;
         if(width<=0||height<=0)return;
-        g.setColor(Color.DARK_GRAY);g.drawString("Rate-feature spectra (relative)",left,15);
+        g.setColor(Color.DARK_GRAY);g.drawString(held?"Rate spectra: sample "+observedSample+" (held)":"Rate-feature spectra (relative)",left,15);
         g.setColor(PHASE);g.drawString("Phase changes",left,30);
         g.setColor(ENVELOPE);g.drawString("Envelope changes",left+105,30);
         Curve reference=phase!=null?phase:envelope;
