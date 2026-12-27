@@ -486,3 +486,25 @@ prove the cadence removes acquisition impact. Wider classifier and estimator
 implementation, the complete synthetic qualification matrices, independently
 characterised captures, hardware, and reference-workload performance remain
 open. Phase 2 is not complete or qualified.
+
+## Further continuation: grouped measured rate candidates
+
+The rate provider groups actual spectral and autocorrelation candidates within
+reported resolution, ranks groups by represented method types and derived
+features, and reports observed half/double groups. Its representative remains an
+actual measured peak. Support counts are not statistical confidence and the
+methods are correlated; a group can represent interference or a harmonic. The
+bounded output reserves space for the provider's history measurements and the
+cyclic statistic is not counted as independent confirmation.
+
+The existing 18-cell RRC BPSK/drift diagnostic (two rolloffs, three rates and
+three SNRs, one deterministic seed per cell) produced 18/18 grouped top-three
+matches; see `PHASE2_GROUPED_RATE_SWEEP_20261227.csv`. These are the earlier
+fixtures, not a held-out or complete P2-G03 matrix. The existing independent
+noise diagnostic still produced candidate peaks in 6/64 noise-only windows.
+Tests additionally check grouping, explicit observed harmonics, excluding
+interpretations, and result limits. Java 25 `mvn -pl analysis -am verify`
+passed before the diagnostic output column was added; the updated diagnostic
+and grouping tests were subsequently rerun successfully. Hardware, captures,
+Inspector and the full reactor were not rerun for this provider-only change.
+Phase 2 estimator and classification work and qualification remain open.

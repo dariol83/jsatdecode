@@ -182,3 +182,13 @@ Rate plots in Inspector may hold the last measured curve during a scheduled
 skip. A held plot is marked with its original input sample; it is cleared when
 channel, generation, configuration or sample ordering changes. The feature
 snapshot and JSON export still contain only the current window's observations.
+
+The rate provider additionally groups observed spectral and autocorrelation
+peaks whose frequencies differ by at most the larger stated resolution. Groups
+are ordered by the number of represented method types, then derived features,
+then best original rank. The reported frequency is an actual member peak, not
+an interpolated mean. Counts describe correlated observations, not independent
+votes or confidence. Observed half/double groups indicate ambiguity, not proof
+of a fundamental. Missing methods are not negative evidence; cyclic strengths
+are dependent on selected spectral candidates and are not counted as another
+independent method. At most three groups are emitted within the result budget.

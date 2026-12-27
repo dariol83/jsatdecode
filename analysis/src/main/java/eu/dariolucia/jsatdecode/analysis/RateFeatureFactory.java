@@ -9,7 +9,7 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.4", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.5", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
     @Override public int windowStride() { return 2; }
     @Override public Analyser create() { return new RateAnalyser(); }
@@ -88,6 +88,7 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             out.add(new Measurement(id+".frequency",cyclic.get(i)[0],"Hz",x.sampleRate()/n,"observed spectral candidate ordered by dependent cyclic strength; not a validated symbol rate"));
             out.add(new Measurement(id+".strength",cyclic.get(i)[1],"ratio",null,"mean normalised cyclic window magnitude; correlated evidence, not confidence"));
         }
+        RateCandidateReconciler.append(out);
         boolean hasCandidate=out.stream().anyMatch(m->m.id().contains("candidate."));
         return new Result(descriptor().id(),hasCandidate?"CANDIDATE":"INCONCLUSIVE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }

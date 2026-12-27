@@ -17,7 +17,7 @@ class ShapedRateSweepTest {
     }
     @Test void recordShapedRateEvidence() throws Exception {
         int n=8192,fs=8192;double[] betas={.25,.5};int[] rates={256,512,1024},snrs={30,12,3};
-        var csv=new StringBuilder("rolloff,rate_hz,snr_db,spectrum_top3,autocorrelation_top3,cyclic_top3\n");
+        var csv=new StringBuilder("rolloff,rate_hz,snr_db,spectrum_top3,autocorrelation_top3,cyclic_top3,group_top3\n");
         for(int ib=0;ib<betas.length;ib++)for(int ir=0;ir<rates.length;ir++)for(int is=0;is<snrs.length;is++) {
             int rate=rates[ir],sps=fs/rate;double beta=betas[ib];var random=new Random(41000+100*ib+10*ir+is);
             double[] bits=new double[n/sps+20],signal=new double[n];for(int i=0;i<bits.length;i++)bits[i]=random.nextBoolean()?1:-1;
@@ -36,8 +36,9 @@ class ShapedRateSweepTest {
             boolean spectrum=result.measurements().stream().anyMatch(m->m.id().matches(".*_spectrum\\.candidate\\.[123]")&&Math.abs(m.value()-rate)<=tolerance);
             boolean autocorr=result.measurements().stream().anyMatch(m->m.id().matches(".*_autocorrelation\\.candidate\\.[123]")&&Math.abs(m.value()-rate)<=tolerance);
             boolean cyclic=result.measurements().stream().anyMatch(m->m.id().matches("cyclic\\.delay_product\\.rank\\.[123]\\.frequency")&&Math.abs(m.value()-rate)<=tolerance);
+            boolean grouped=result.measurements().stream().anyMatch(m->m.id().matches("rate_group\\.[123]\\.frequency") && Math.abs(m.value()-rate)<=tolerance);
             assertTrue(result.explanation().contains("not validated"));
-            csv.append(beta).append(',').append(rate).append(',').append(snrs[is]).append(',').append(spectrum).append(',').append(autocorr).append(',').append(cyclic).append('\n');
+            csv.append(beta).append(',').append(rate).append(',').append(snrs[is]).append(',').append(spectrum).append(',').append(autocorr).append(',').append(cyclic).append(',').append(grouped).append('\n');
         }
         Path output=Path.of("target","phase2-shaped-rate-sweep.csv");Files.createDirectories(output.getParent());Files.writeString(output,csv);
         assertEquals(19,csv.toString().lines().count());
