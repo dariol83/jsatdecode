@@ -73,3 +73,18 @@ seeds 28000–28009 and 28100–28109. All other generator parameters remain as
 above. Report broad-family top-one and top-three counts and PSK/CPM ambiguity.
 These seeds are new but use the same generator and operating conditions; this
 is not an independent waveform-shaping or SNR qualification.
+
+## Amplitude-distribution diagnostic (preregistered)
+
+Before running the amplitude-distribution addition, generate five seeds for
+each of rectangular OOK and 16-QAM at each nominal complex SNR 30, 12 and 3 dB;
+use 8192 samples, 8192 samples/s, 16 samples/symbol and 73 Hz carrier offset.
+Use seeds 33000 + 1000*family + 100*SNR-index + repeat, with independent Gaussian
+I/Q noise scaled against measured complex signal power. Also run five pure-CW
+and five complex-Gaussian-noise fixtures per nominal level (noise-only has no
+meaningful SNR). Record the presence and position of the tentative OOK/ASK or
+gated-carrier label and the raw low-amplitude fraction. CW, QAM and noise
+outcomes are diagnostics of ambiguity, not proof of no false positives; pulsed,
+fading and shaped signals are not covered. Assert that clean OOK examples
+produce the alternative, never that a modulation is validated. Preserve all
+results including misses and false alternatives.

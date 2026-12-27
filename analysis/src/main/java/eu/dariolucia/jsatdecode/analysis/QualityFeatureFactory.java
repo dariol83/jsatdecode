@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Relative IQ and instantaneous-frequency observations; no calibration assumed. */
 public final class QualityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.4", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.5", SPI_VERSION,
             128, 8192, "Relative IQ units; component-level warning is not an ADC clipping measurement"); }
     @Override public Analyser create() { return new QualityAnalyser(); }
     private final class QualityAnalyser implements Analyser {
@@ -122,6 +122,13 @@ public final class QualityFeatureFactory implements SignalFeatureFactory {
         m.add(new Measurement("envelope.p10",amplitudes[n/10],"relative amplitude",null,"sample 10th percentile"));
         m.add(new Measurement("envelope.p50",amplitudes[n/2],"relative amplitude",null,"sample median"));
         m.add(new Measurement("envelope.p90",amplitudes[(n*9)/10],"relative amplitude",null,"sample 90th percentile"));
+        double p90=amplitudes[(n*9)/10];
+        if(p90>1e-10) {
+            int low=0;while(low<n && amplitudes[low]<.25*p90)low++;
+            m.add(new Measurement("envelope.low_fraction_relative_p90",(double)low/n,"fraction",1.0/n,
+                    "fraction of raw sample magnitudes below one quarter of their 90th percentile; noise, fading and gating also cause low samples"));
+        }
+
         m.add(new Measurement("input.component_at_least_one",(double)high/n,"fraction",1.0/n,"relative component threshold; not ADC clipping"));
         if (pi>0 && pq>0) {
             m.add(new Measurement("iq.power_ratio",10*Math.log10(pi/pq),"dB",null,"uncorrected I/Q power ratio; signal dependent"));

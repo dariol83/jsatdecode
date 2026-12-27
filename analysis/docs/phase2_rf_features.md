@@ -192,3 +192,9 @@ votes or confidence. Observed half/double groups indicate ambiguity, not proof
 of a fundamental. Missing methods are not negative evidence; cyclic strengths
 are dependent on selected spectral candidates and are not counted as another
 independent method. At most three groups are emitted within the result budget.
+
+IQ statistics also include the fraction of sample magnitudes below one quarter
+of the sample 90th percentile. A sizeable fraction can add an exploratory
+OOK/ASK-or-gated-carrier alternative when other classifier prerequisites are
+met. This is an untimed distribution: noise, pulse shaping, fading and bursts
+can give similar results, and it does not establish symbol levels or bit rate.

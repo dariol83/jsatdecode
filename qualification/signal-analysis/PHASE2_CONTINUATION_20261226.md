@@ -508,3 +508,22 @@ passed before the diagnostic output column was added; the updated diagnostic
 and grouping tests were subsequently rerun successfully. Hardware, captures,
 Inspector and the full reactor were not rerun for this provider-only change.
 Phase 2 estimator and classification work and qualification remain open.
+
+## Further continuation: amplitude-distribution alternative
+
+The quality provider reports the fraction of raw magnitudes below one quarter
+of their sample 90th percentile, when that percentile is nonzero. The fusion
+provider can report an OOK/ASK-or-gated-carrier alternative for a substantial
+low-amplitude population when its existing evidence prerequisites are met.
+Fading, noise, bursts and shaping can produce similar observations; no timed
+symbol levels or validated modulation are claimed.
+
+The preregistered diagnostic results are in
+`PHASE2_AMPLITUDE_DIAGNOSTIC_20261227.csv`. The tentative alternative appeared
+in 5/5 OOK cases at 30 dB, 5/5 at 12 dB and 0/5 at 3 dB. It appeared in 0/15
+16-QAM, 0/15 CW and 0/15 noise-only cases. These are small, rectangular-pulse
+fixtures and cannot establish classifier accuracy or a false-alarm rate. Java
+25 `mvn -o -pl analysis -am verify` passed (173 analysis JUnit tests, no
+failures/errors/skips). Inspector, full reactor, real captures and hardware
+were not rerun. Broader classification, rate estimation and their complete
+synthetic and real-signal qualification remain open.
