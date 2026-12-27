@@ -98,3 +98,97 @@ within 1% of the known symbol rate, without treating it as independent evidence
 or a validated symbol rate. Run a second case with a clipped search edge and
 check the reduced number of trials. This is a fixed high-SNR fixture, not full
 rate or CPU qualification.
+
+## Phase-increment transition estimator diagnostic (preregistered)
+
+Before implementation, generate independent rectangular 2-FSK, 4-FSK and BPSK
+fixtures at 8192 samples/s and 8192 samples, 512 symbols/s, carrier offset
+73 Hz and nominal complex SNR 30 and 12 dB. Use seeds 45000 + 1000*family +
+100*SNR-index + repeat for repeats 0–4. Frequency levels are ±256 Hz for
+2-FSK and ±128/±384 Hz for 4-FSK; phase remains continuous across symbols.
+Use uniformly random independent symbols and measure generated signal power
+before adding Gaussian noise. Search 100–1500 Hz. Report the first three
+observed transition-spectrum and combined-rate candidates, false candidates on
+independent complex Gaussian noise with seeds 49000–49019, and outcomes for
+pure CW. Treat every candidate as an unvalidated rate or periodicity; 2FSK
+and 4FSK are not inferred from this estimator. This small, rectangular-pulse
+diagnostic does not by itself qualify shaped CPM or the full P2-G03 matrix.
+
+## Independent smoothed-transition follow-up (preregistered)
+
+After selecting a four-increment smoothing window from the preceding results,
+use fresh seeds 52000 + 1000*family + 100*rate-index + 10*SNR-index + repeat,
+three repeats each for rectangular 2-FSK, 4-FSK and BPSK at 256, 512 and
+1024 symbols/s, nominal SNR 30 and 12 dB, sample rate 8192 samples/s,
+8192 samples and 73 Hz carrier offset. FSK deviations scale with symbol rate:
+±R/2 for binary and ±R/4, ±3R/4 for four-level signals. Search 100–1500 Hz.
+Record top-three smoothed transition spectral and same-window combined matches
+within max(1%, 1 Hz), retaining misses. These seeds and rates are new but use
+the same rectangular generator; shaped CPM, severe noise, and the complete
+P2-G03 matrix remain open.
+
+## Combined-family rate diagnostic (preregistered)
+
+Before running, generate rectangular BPSK, QPSK, OQPSK, 8PSK, OOK and 16-QAM
+at 256, 512 and 1024 symbols/s, with 8192 samples at 8192 samples/s, 73 Hz CFO,
+and complex SNR 30 or 12 dB. Use seed 61000+1000*family+100*rate-index+SNR-index;
+independent uniformly random symbols, half-symbol stagger for OQPSK and a
+Gaussian I/Q noise level derived from measured signal power. Record whether the
+true rate lies in the combined observed top-three list within max(1%, 1 Hz),
+without counting derived half/double interpretations. The set has one seed per
+cell and rectangular pulses and is a diagnostic rather than the full P2-G03
+gate. Retain all misses and do not infer modulation type from a rate result.
+
+## Conjugate cyclic OQPSK exploration (preregistered)
+
+Before implementation, test a bounded nonconjugate delay-product cyclic feature
+on fresh rectangular OQPSK fixtures: 8192 samples at 8192 samples/s, rates
+256/512/1024 symbols/s, 73 Hz CFO, 30 and 12 dB SNR, seeds
+`71000+100*rate-index+10*SNR-index+repeat` for repeats 0–2. I and Q symbols are
+independent and the Q transitions are staggered by half a symbol. Record
+observed candidate and combined top-three matches, treating the fourth-power
+carrier estimate, lag choice and cyclic features as conditional and correlated.
+Include a noiseless carrier and 20 Gaussian-noise windows as negatives. The
+experiment uses rectangular signals; it does not qualify shaped OQPSK, other
+waveforms, low SNR, large CFO ambiguity or the complete P2-G03 gate.
+
+## Independent conjugate-cyclic follow-up (preregistered)
+
+After the cyclic-alternative retention policy was selected, generate fresh
+rectangular OQPSK fixtures using seeds `75000+100*rate-index+10*SNR-index+repeat`
+for three repeats at 256/512/1024 symbols/s and 30/12 dB complex SNR. Use
+8192 samples at 8192 samples/s, CFO 173 Hz and search 100–1500 Hz. Record the
+conditional cyclic and combined top-three matches within max(1%, 1 Hz), without
+counting derived half/double interpretations. This held-out seed/CFO set still
+uses the same rectangular generator and does not qualify shaped waveforms,
+near-Nyquist rates, interference or large carrier-branch ambiguity.
+
+## Shaped OQPSK cyclic diagnostic (preregistered)
+
+Before running, generate root-raised-cosine OQPSK with rolloff 0.35, span eight
+symbols, half-symbol Q offset, 8192 samples at 8192 samples/s and 173 Hz CFO.
+Use rates 256/512/1024 symbols/s and complex SNR 30/12 dB, with seeds
+`77000+100*rate-index+10*SNR-index+repeat` for repeats 0–1. Scale Gaussian
+noise from measured signal power. Record conditional cyclic and combined top
+three within max(1%, 1 Hz), retaining misses and abstentions. This diagnostic
+is not the complete P2-G03 matrix.
+
+## Independent shaped OQPSK follow-up (preregistered)
+
+After examining the preceding 12-cell shaped diagnostic and allowing up to
+three local cyclic peaks per lag, rerun with the same RRC shape, rates and
+SNRs but seeds `79000+100*rate-index+10*SNR-index+repeat`, repeats 0–1, and CFO
+93 Hz. Record cyclic and combined top-three matches, including misses. This
+is held out from the multi-peak adjustment but still shares the generator and
+does not substitute for real captures or the complete rate matrix.
+
+## Independent local-floor cyclic follow-up (preregistered)
+
+After changing cyclic peak screening to use a local median, use fresh OQPSK
+seeds `81000+100*rate-index+10*SNR-index+repeat`, repeats 0–2, with rectangular
+pulses and 173 Hz CFO; and fresh seeds `83000+100*rate-index+10*SNR-index+repeat`,
+repeats 0–1, with the preceding RRC shape and 93 Hz CFO. Both use 256/512/1024
+symbols/s, 30/12 dB SNR, 8192 samples at 8192 samples/s and a 100–1500 Hz
+search. Record conditional cyclic and combined top-three matches within
+max(1%, 1 Hz), retaining misses. These held-out seeds share the earlier signal
+generator and do not establish P2-G03 qualification.

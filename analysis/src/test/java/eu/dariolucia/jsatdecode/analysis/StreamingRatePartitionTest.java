@@ -40,6 +40,8 @@ class StreamingRatePartitionTest {
         var b=new SignalFeatureFactory.Input(1,request,new SignalScannerFactory.ChannelData(partitioned,inputIndex,0,0,8192,2,63,0),config,0);
         var engine=new RateFeatureFactory();var left=engine.create().analyse(a);var right=engine.create().analyse(b);
         assertEquals(left,right);
+        var transition=new FrequencyTransitionRateFactory();
+        assertEquals(transition.create().analyse(a),transition.create().analyse(b));
         assertTrue(left.measurements().stream().anyMatch(m->m.id().matches(".*_(spectrum|autocorrelation)\\.candidate\\.[123]")
                 && Math.abs(m.value()-512)<=5.12),left.toString());
     }

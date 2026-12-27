@@ -1,0 +1,13 @@
+rate_hz,snr_db,seed,cyclic_top3,combined_top3,cyclic_status,cyclic_candidates
+256,30,83000,true,true,CANDIDATE,256.0
+256,30,83001,true,true,CANDIDATE,256.0
+256,12,83010,true,true,CANDIDATE,256.0
+256,12,83011,true,true,CANDIDATE,256.0
+512,30,83100,true,true,CANDIDATE,512.0
+512,30,83101,true,true,CANDIDATE,512.0
+512,12,83110,true,true,CANDIDATE,512.0
+512,12,83111,true,true,CANDIDATE,512.0
+1024,30,83200,true,true,CANDIDATE,1024.0
+1024,30,83201,true,true,CANDIDATE,1024.0
+1024,12,83210,true,true,CANDIDATE,1024.0
+1024,12,83211,true,true,CANDIDATE,1024.0

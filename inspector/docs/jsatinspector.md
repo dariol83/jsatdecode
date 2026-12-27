@@ -406,3 +406,11 @@ and label the previous measured curve with its original input sample. Held
 plots are cleared on a channel, generation or configuration change or when
 sample ordering is invalid. The RF evidence export contains the current
 snapshot only and does not include held plot data.
+
+Additional rate views show immediate and smoothed frequency-transition spectra,
+smoothed transition correlation, and the conditional conjugate-cyclic spectrum.
+Each view identifies held observations by their original sample index during
+its provider's scheduled skips and clears them on channel, generation or
+configuration changes. Candidate frequencies, derived alternatives and their
+applicability warnings are listed in RF evidence and exported with the current
+snapshot. A conditional cyclic peak is not confirmation of a symbol rate.

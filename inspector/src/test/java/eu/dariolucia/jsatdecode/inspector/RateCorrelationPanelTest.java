@@ -44,4 +44,18 @@ class RateCorrelationPanelTest {
         });
     }
 
+    @Test void frequencyTransitionCorrelationUsesProviderProvenance() throws Exception {
+        var values=new ArrayList<SignalFeatureFactory.Measurement>();
+        values.add(new SignalFeatureFactory.Measurement("frequency_transition_smooth_autocorrelation.plot.max_lag",511,"samples",1.0,"measured"));
+        for(int i=0;i<32;i++)values.add(new SignalFeatureFactory.Measurement("frequency_transition_smooth_autocorrelation.plot.bin."+
+                String.format(Locale.ROOT,"%02d",i),Math.cos(i*.2),"ratio",null,"measured"));
+        var result=new SignalFeatureFactory.Result("jsatdecode.rf.frequency_transition_rate","CANDIDATE","",values,List.of());
+        var skipped=new SignalFeatureFactory.Result("jsatdecode.rf.frequency_transition_rate","SKIPPED","",List.of(),List.of());
+        javax.swing.SwingUtilities.invokeAndWait(()-> {
+            var panel=new RateCorrelationPanel(true);panel.setSize(300,140);panel.apply(at(1,2,123,3,result));
+            panel.apply(at(1,2,456,3,skipped));assertTrue(panel.isHeld());assertEquals(123,panel.observedSample());
+            panel.apply(at(1,2,789,4,skipped));assertEquals(-1,panel.observedSample());
+        });
+    }
+
 }

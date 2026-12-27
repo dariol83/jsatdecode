@@ -607,3 +607,53 @@ test skipped. The paced scanner-on run recorded 457 CF32 and one CS16 dropped
 analysis offers. This shared-host run does not isolate the cost of the new
 cyclic search or establish P2-G06; controlled profiling and hardware
 qualification remain required.
+
+## Further rate-estimation implementation: phase transitions and conjugate cyclic
+
+The rate work now includes two additional ServiceLoader providers, same-window
+candidate fusion, observed-versus-derived half/double labels, actual window
+length and prefix provenance, few-cycle and near-Nyquist warnings, and Inspector
+plots for their measured evidence. The phase-transition provider has unsmoothed
+and four-increment-smoothed features; the conditional conjugate-cyclic provider
+uses a fourth-power line and a coarse carrier-branch assumption. The combined
+list deliberately retains one highest-ranked conditional cyclic alternative if
+available, potentially displacing another candidate. All output remains
+exploratory: the methods share samples, can return harmonics or unrelated
+periodicities, and cannot validate a symbol rate.
+
+Synthetic outcomes are preserved as CSVs alongside this report:
+
+- The original 30-case transition diagnostic, used to select smoothing,
+  produced 30/30 combined top-three matches. A fresh 54-case rectangular
+  2-FSK/4-FSK/BPSK rate/SNR set produced 54/54 with the final combined
+  providers. These sets use related generators and are not the complete gate.
+- The 36-case rectangular BPSK/QPSK/OQPSK/8PSK/OOK/16-QAM family set produced
+  36/36 combined matches. It was examined during development, so is an
+  exploratory regression set rather than a held-out accuracy estimate.
+- Following local-floor tuning, the fresh 18-case rectangular OQPSK set had
+  18/18 conditional cyclic top-three matches but **14/18 combined** matches.
+  The fresh 12-case RRC-shaped OQPSK set had 12/12 for both. These small sets
+  share generators with development cases; misses are retained and P2-G03 is
+  **not qualified**. The first 12-cell shaped set and earlier seeds were used
+  during tuning and are retained as exploratory results.
+- The limited noise-only tests returned frequency-transition candidates in
+  1/20 windows and conjugate-cyclic candidates in 0/20; this is not a false-
+  alarm guarantee. Pure CW and insufficient/zero-energy inputs are checked.
+  Streaming extractor partition invariance was rechecked for the added
+  transition provider on the existing BPSK fixture.
+
+A Java 25 `mvn -o -pl inspector -am verify` and the separate Inspector desktop
+smoke passed on the final code: 196 analysis and 51 Inspector JUnit tests,
+with one hardware-dependent HackRF test skipped. Module metadata lists both
+new ServiceLoader providers, and a synthetic test exercises provider discovery,
+same-window fusion, and scheduled skips. The final paced scanner-on run
+recorded 56 CF32 and two CS16 dropped analysis offers; this shared-host run
+does not isolate cost or establish P2-G06.
+
+Remaining rate qualification includes the complete preregistered P2-G03
+matrix, more shapes and families (including CPM/FSK and satellite PM/subcarrier),
+weak/noisy and interfering inputs, short/partial windows, drift, near-Nyquist,
+multiple true streaming partitions and gaps, carrier-branch ambiguity,
+independently characterised captures and controlled performance/hardware tests.
+The 14/18 combined OQPSK outcome may require a further ranking iteration.
+Phase 2 classification and other non-rate scope also remain open.

@@ -49,4 +49,36 @@ class RateEvidencePanelTest {
         });
     }
 
+    @Test void frequencyTransitionPlotKeepsOnlyItsOwnProviderHistory() throws Exception {
+        var m=new ArrayList<SignalFeatureFactory.Measurement>();
+        m.add(new SignalFeatureFactory.Measurement("frequency_transition_spectrum.plot.min",100,"Hz",1.0,"measured"));
+        m.add(new SignalFeatureFactory.Measurement("frequency_transition_spectrum.plot.max",1100,"Hz",1.0,"measured"));
+        for(int i=0;i<32;i++)m.add(new SignalFeatureFactory.Measurement("frequency_transition_spectrum.plot.bin."+
+                String.format(Locale.ROOT,"%02d",i),i==12?1:0,"fraction",null,"measured"));
+        var result=new SignalFeatureFactory.Result("jsatdecode.rf.frequency_transition_rate","CANDIDATE","",m,List.of());
+        var skipped=new SignalFeatureFactory.Result("jsatdecode.rf.frequency_transition_rate","SKIPPED","",List.of(),List.of());
+        assertNotNull(RateEvidencePanel.curve(at(1,2,123,3,result),"frequency_transition"));
+        javax.swing.SwingUtilities.invokeAndWait(()-> {
+            var panel=new RateEvidencePanel(true);panel.setSize(300,170);panel.apply(at(1,2,123,3,result));
+            panel.apply(at(1,2,456,3,skipped));assertTrue(panel.isHeld());assertEquals(123,panel.observedSample());
+            panel.apply(at(1,3,789,3,skipped));assertEquals(-1,panel.observedSample());
+        });
+    }
+
+    @Test void conjugateCyclicPlotUsesItsOwnProvider() throws Exception {
+        var m=new ArrayList<SignalFeatureFactory.Measurement>();
+        m.add(new SignalFeatureFactory.Measurement("conjugate_cyclic_spectrum.plot.min",100,"Hz",1.0,"measured"));
+        m.add(new SignalFeatureFactory.Measurement("conjugate_cyclic_spectrum.plot.max",1100,"Hz",1.0,"measured"));
+        for(int i=0;i<32;i++)m.add(new SignalFeatureFactory.Measurement("conjugate_cyclic_spectrum.plot.bin."+
+                String.format(Locale.ROOT,"%02d",i),i==12?1:0,"fraction",null,"measured"));
+        var result=new SignalFeatureFactory.Result("jsatdecode.rf.conjugate_cyclic_rate","CANDIDATE","",m,List.of());
+        var skipped=new SignalFeatureFactory.Result("jsatdecode.rf.conjugate_cyclic_rate","SKIPPED","",List.of(),List.of());
+        assertNotNull(RateEvidencePanel.curve(at(1,2,123,3,result),"conjugate_cyclic"));
+        javax.swing.SwingUtilities.invokeAndWait(()-> {
+            var panel=new RateEvidencePanel(2);panel.setSize(300,170);panel.apply(at(1,2,123,3,result));
+            panel.apply(at(1,2,456,3,skipped));assertTrue(panel.isHeld());assertEquals(123,panel.observedSample());
+            panel.apply(at(2,2,789,3,skipped));assertEquals(-1,panel.observedSample());
+        });
+    }
+
 }

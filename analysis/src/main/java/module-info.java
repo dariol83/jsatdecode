@@ -9,6 +9,8 @@ module eu.dariolucia.jsatdecode.analysis {
             eu.dariolucia.jsatdecode.analysis.ActivityFeatureFactory,
             eu.dariolucia.jsatdecode.analysis.SpectralFeatureFactory,
             eu.dariolucia.jsatdecode.analysis.RateFeatureFactory,
+            eu.dariolucia.jsatdecode.analysis.FrequencyTransitionRateFactory,
+            eu.dariolucia.jsatdecode.analysis.ConjugateCyclicRateFactory,
             eu.dariolucia.jsatdecode.analysis.ModulationFeatureFactory,
             eu.dariolucia.jsatdecode.analysis.PowerLineFeatureFactory,
             eu.dariolucia.jsatdecode.analysis.HypothesisFeatureFactory;

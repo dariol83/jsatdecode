@@ -12,21 +12,29 @@ import javax.swing.SwingUtilities;
 final class RateEvidencePanel extends JPanel {
     private static final Color PHASE=new Color(0,105,155), ENVELOPE=new Color(185,100,0);
     private Curve phase, envelope;
+    private final boolean frequencyTransitions;
+    private final boolean conjugateCyclic;
+    private final String providerId;
     private long channel=-1,generation=-1,revision=-1,observedSample=-1,lastSample=-1;
     private boolean held;
-    RateEvidencePanel() {
+    RateEvidencePanel() { this(false); }
+    RateEvidencePanel(boolean frequencyTransitions) { this(frequencyTransitions?1:0); }
+    RateEvidencePanel(int mode) {
+        this.frequencyTransitions=mode==1;this.conjugateCyclic=mode==2;
+        this.providerId=conjugateCyclic?"jsatdecode.rf.conjugate_cyclic_rate":frequencyTransitions?"jsatdecode.rf.frequency_transition_rate":"jsatdecode.rf.rate";
         setPreferredSize(new Dimension(275,170));setMinimumSize(new Dimension(240,170));
         setBackground(new Color(246,248,250));
         setToolTipText("Measured feature FFT power in 32 search-range buckets; held plots show their original input sample. Export contains the current window only.");
     }
     void apply(SignalFeatureFactory.Snapshot snapshot) {
         if(!SwingUtilities.isEventDispatchThread())throw new IllegalStateException("EDT required");
-        boolean skipped=snapshot!=null && snapshot.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.rate") && r.status().equals("SKIPPED"));
+        boolean skipped=snapshot!=null && snapshot.results().stream().anyMatch(r->r.providerId().equals(providerId) && r.status().equals("SKIPPED"));
         if(skipped && (phase!=null || envelope!=null) && snapshot.channelId()==channel && snapshot.generation()==generation
                 && snapshot.configurationRevision()==revision && snapshot.firstInputIndex()>lastSample) {
             held=true;lastSample=snapshot.firstInputIndex();repaint();return;
         }
-        phase=curve(snapshot,"phase_change");envelope=curve(snapshot,"envelope_change");repaint();
+        phase=curve(snapshot,conjugateCyclic?"conjugate_cyclic":frequencyTransitions?"frequency_transition":"phase_change");
+        envelope=conjugateCyclic?null:curve(snapshot,frequencyTransitions?"frequency_transition_smooth":"envelope_change");repaint();
         held=false;
         if(snapshot!=null && (phase!=null || envelope!=null)) {
             channel=snapshot.channelId();generation=snapshot.generation();revision=snapshot.configurationRevision();observedSample=snapshot.firstInputIndex();lastSample=observedSample;
@@ -37,7 +45,7 @@ final class RateEvidencePanel extends JPanel {
         if(snapshot==null)return null;
         String prefix=name+"_spectrum.plot.";double[] bins=new double[32];boolean[] seen=new boolean[32];
         int count=0;Double min=null,max=null,candidate=null;
-        for(var result:snapshot.results()) if(result.providerId().equals("jsatdecode.rf.rate")) {
+        for(var result:snapshot.results()) if(result.providerId().equals(name.startsWith("conjugate_cyclic")?"jsatdecode.rf.conjugate_cyclic_rate":name.startsWith("frequency_transition")?"jsatdecode.rf.frequency_transition_rate":"jsatdecode.rf.rate")) {
             for(var m:result.measurements()) {
                 if(m.id().equals(prefix+"min")) {if(min!=null)return null;min=m.value();}
                 else if(m.id().equals(prefix+"max")) {if(max!=null)return null;max=m.value();}
@@ -59,9 +67,9 @@ final class RateEvidencePanel extends JPanel {
         super.paintComponent(g);
         int left=46,right=14,top=38,bottom=30,width=getWidth()-left-right,height=getHeight()-top-bottom;
         if(width<=0||height<=0)return;
-        g.setColor(Color.DARK_GRAY);g.drawString(held?"Rate spectra: sample "+observedSample+" (held)":"Rate-feature spectra (relative)",left,15);
-        g.setColor(PHASE);g.drawString("Phase changes",left,30);
-        g.setColor(ENVELOPE);g.drawString("Envelope changes",left+105,30);
+        g.setColor(Color.DARK_GRAY);g.drawString(held?"Rate spectra: sample "+observedSample+" (held)":conjugateCyclic?"Conjugate-cyclic spectrum":frequencyTransitions?"Frequency-transition spectra":"Rate-feature spectra (relative)",left,15);
+        g.setColor(PHASE);g.drawString(conjugateCyclic?"Conditional cyclic":frequencyTransitions?"Immediate":"Phase changes",left,30);
+        if(!conjugateCyclic){g.setColor(ENVELOPE);g.drawString(frequencyTransitions?"Smoothed":"Envelope changes",left+105,30);}
         Curve reference=phase!=null?phase:envelope;
         if(reference==null){g.setColor(Color.DARK_GRAY);g.drawString("Waiting for rate-feature data",left,top+height/2);return;}
         double maxValue=0;

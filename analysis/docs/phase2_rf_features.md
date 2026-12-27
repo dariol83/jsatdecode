@@ -223,3 +223,47 @@ sample-rate/window-length, not the finer search grid. These observations use
 the same IQ data as the initiating spectral candidate, so are dependent and do
 not validate a symbol rate. A complete four-measurement group is emitted only
 when capacity allows; the additional work has not been performance-qualified.
+
+### Additional frequency-transition and conditional conjugate-cyclic rates
+
+Two ID-bound ServiceLoader feature providers add bounded complementary rate
+observations. The frequency-transition provider forms normalised adjacent
+complex phase increments, then takes the magnitude of the difference between
+successive one-increment averages and between successive four-increment
+averages. Constant carrier frequency rotates both averages together and does
+not change their difference. All contributing samples must pass the relative
+amplitude gate, and at least 75% of the eligible positions must be valid; zero
+is inserted at invalid positions. The output includes the accepted fraction,
+measured 32-bucket spectra, sampled linear autocorrelation, candidates, and
+available peak strengths and widths. The smoothed feature improves noise
+suppression at the cost of temporal resolution and may suppress high-rate
+transitions. Infrequent transitions, fading, noise, interference, phase
+modulation and pulse shaping can all bias or erase these features.
+
+The conjugate-cyclic provider conditionally selects a fourth-power FFT line
+whose largest-bin fraction is at least 0.1, and selects the carrier branch
+nearest the mean adjacent phase-increment estimate. It evaluates
+`x[n] * x[n-lag]` with lags 2, 4, 8, 16 and 32, removing twice that conditional
+carrier, using a Hann window and screening up to three peaks per lag against
+20 times a local-median floor. The displayed cyclic spectrum sums positive
+and negative frequency power. The carrier assumption, peak lag and number of
+contributing lags are reported. This branch choice can be wrong, the method is
+not a general carrier estimator, and all lags share the same samples; a cyclic
+peak can represent interference, a harmonic, or another waveform. It is not a
+validated symbol rate or an independent confirmation of the other features.
+
+The frequency-transition provider fuses only observations from the current
+window. It groups measured candidates by stated resolution, retains a
+highest-ranked conditional conjugate-cyclic alternative when present, and
+emits at most three combined groups. This selection can displace another
+candidate. Half/double interpretations are explicitly derived rather than
+observed peaks and respect the configured search range. Each group reports
+samples per observed period, observed cycles, and flags for fewer than four
+samples per period or fewer than eight periods; these are applicability
+warnings, not proof of a symbol rate or calibrated confidence. The actual
+power-of-two tail length and discarded valid prefix are reported. Existing
+and new providers run every second eligible processed window; skipped windows
+contain no reused evidence. Inspector can hold each plot across its own
+provider's skip with its original sample label; exported evidence is the
+current window only. The additional CPU and allocation cost requires controlled
+performance and hardware qualification.

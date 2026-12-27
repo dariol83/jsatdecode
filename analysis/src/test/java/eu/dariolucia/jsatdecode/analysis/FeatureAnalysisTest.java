@@ -61,6 +61,27 @@ class FeatureAnalysisTest {
             assertEquals("SKIPPED",engine.latest().results().getFirst().status());
         }
     }
+    @Test void registeredRateProvidersFuseOnlySameWindow() {
+        int n=2048;float[] iq=new float[n*2];var rng=new java.util.Random(51231);int bit=1;
+        for(int i=0;i<n;i++){if(i%16==0)bit=rng.nextBoolean()?1:-1;double p=2*Math.PI*73*i/8192;
+            iq[2*i]=(float)(bit*Math.cos(p));iq[2*i+1]=(float)(bit*Math.sin(p));}
+        var request=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        try(var engine=new FeatureAnalysis()) {
+            for(int i=0;i<2;i++) {
+                long index=(long)i*n;
+                var in=new SignalFeatureFactory.Input(1,request,new SignalScannerFactory.ChannelData(iq,index,index,0,8192,1,63,0));
+                engine.offer(in);
+                assertTimeoutPreemptively(Duration.ofSeconds(10),()->{while(engine.latest()==null || engine.latest().firstInputIndex()!=index)Thread.sleep(5);});
+                var snapshot=engine.latest();
+                if(i==0) {
+                    assertTrue(snapshot.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.frequency_transition_rate") && r.measurements().stream().anyMatch(m->m.id().matches("combined_rate\\.[123]\\.frequency"))));
+                    assertTrue(snapshot.results().stream().anyMatch(r->r.providerId().equals("jsatdecode.rf.conjugate_cyclic_rate") && !r.status().equals("UNAVAILABLE")));
+                }
+                else assertTrue(snapshot.results().stream().filter(r->r.providerId().equals("jsatdecode.rf.frequency_transition_rate"))
+                        .allMatch(r->r.status().equals("SKIPPED") && r.measurements().isEmpty()));
+            }
+        }
+    }
     @Test void concurrentWorkersKeepSignalAndProvenanceSeparate() {
         int n=2048;float[] a=new float[2*n],b=new float[2*n];
         for(int i=0;i<n;i++) {

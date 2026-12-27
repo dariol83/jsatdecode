@@ -40,4 +40,16 @@ class RateCandidateReconcilerTest {
         RateCandidateReconciler.append(list);
         assertEquals(185,list.size());
     }
+    @Test void combinedRankingRetainsHighestRankedConditionalCyclicAlternative() {
+        var list=new ArrayList<Measurement>();
+        list.add(measurement("envelope_spectrum.candidate.1",200,1));
+        list.add(measurement("phase_change_spectrum.candidate.1",300,1));
+        list.add(measurement("frequency_transition_spectrum.candidate.1",400,1));
+        list.add(measurement("conjugate_cyclic_spectrum.candidate.2",700,1));
+        list.add(measurement("conjugate_cyclic_spectrum.candidate.1",800,1));
+        RateCandidateReconciler.append(list,"combined_rate",1000,true);
+        assertEquals(800,value(list,"combined_rate.3.frequency"));
+        assertEquals(1,value(list,"combined_rate.3.conditional_cyclic_support"));
+    }
+
 }

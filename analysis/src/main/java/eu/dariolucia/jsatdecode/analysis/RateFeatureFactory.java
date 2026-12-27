@@ -62,6 +62,8 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             envelopeChange[i]=Math.abs(envelope[i]-envelope[i-1]);
             if(den>1e-20)phaseChange[i]=1-((a*c+b*d)*co+(b*c-a*d)*sn)/den;}
         var out=new ArrayList<Measurement>();
+        out.add(new Measurement("rate_window.samples",n,"samples",null,"power-of-two valid tail used by rate estimates"));
+        out.add(new Measurement("rate_window.discarded_valid_prefix",start-x.transientSamples(),"samples",null,"valid input samples preceding the selected power-of-two tail"));
         var peakStrengths=new ArrayList<Measurement>();
         var peakWidths=new ArrayList<Measurement>();
         var cyclicRefinements=new ArrayList<Measurement>();
@@ -148,7 +150,7 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         refinements.add(new Measurement(id+".local_grid.edge",trials==3 && bestFrequency==alpha?0:1,"flag",null,
                 "one indicates the best tested value lies at a local-grid edge; maximum may lie outside the tested grid"));
     }
-    private static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out,
+    static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out,
                                         List<Measurement> peakStrengths,List<Measurement> peakWidths) {
         int n=series.length;double mean=Arrays.stream(series).average().orElse(0),variance=0;double[] re=new double[n],im=new double[n];
         for(int i=0;i<n;i++){re[i]=series[i]-mean;variance+=re[i]*re[i];}
@@ -158,7 +160,7 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         for(int i=0;i<n;i++)power[i]=re[i]*re[i]+im[i]*im[i];
         double[] sorted=Arrays.copyOfRange(power,1,n/2);Arrays.sort(sorted);double floor=sorted[sorted.length/2];
         double resolution=rate/n; var peaks=new ArrayList<Integer>();
-        if(name.equals("phase_change") || name.equals("envelope_change"))
+        if(name.equals("phase_change") || name.equals("envelope_change") || name.equals("frequency_transition") || name.equals("frequency_transition_smooth"))
             addSpectrumPlot(power,resolution,minimum,maximum,name,out);
         for(int i=2;i<n/2-1 && i*resolution<=maximum;i++)
             if(i*resolution>=minimum && power[i]>power[i-1] && power[i]>power[i+1]
@@ -187,11 +189,11 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         for(int i=0;i<2*n;i++){linearRe[i]=linearRe[i]*linearRe[i]+linearIm[i]*linearIm[i];linearIm[i]=0;}
         linearFft.inverse(linearRe,linearIm);
         final double[] correlation=linearRe;
-        if(name.equals("phase_change") && correlation[0]>0) {
+        if((name.equals("phase_change") || name.equals("frequency_transition") || name.equals("frequency_transition_smooth")) && correlation[0]>0) {
             int maxLag=Math.min(n/4,2048)-2;
-            out.add(new Measurement("phase_change_autocorrelation.plot.max_lag",maxLag,"samples",1.0,"linear correlation, zero padded; uniformly sampled lags"));
+            out.add(new Measurement(name+"_autocorrelation.plot.max_lag",maxLag,"samples",1.0,"linear correlation, zero padded; uniformly sampled lags"));
             for(int i=0;i<32;i++) {int lag=1+(maxLag-1)*i/31;
-                out.add(new Measurement("phase_change_autocorrelation.plot.bin."+String.format(java.util.Locale.ROOT,"%02d",i),
+                out.add(new Measurement(name+"_autocorrelation.plot.bin."+String.format(java.util.Locale.ROOT,"%02d",i),
                         correlation[lag]/correlation[0],"ratio",null,"linear correlation at lag "+lag+" samples, normalised by lag-zero energy"));}
         }
         if(correlation[0]>0){var lags=new ArrayList<Integer>();for(int lag=2;lag<Math.min(n/4,2048)-1;lag++)
