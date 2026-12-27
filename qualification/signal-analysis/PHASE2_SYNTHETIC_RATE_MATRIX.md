@@ -84,3 +84,17 @@ The per-method top-three lists are not a single combined top-three ranking.
 This matrix is diagnostic, not the complete P2-G03 acceptance set: it has
 one seed per cell and no queue drops, interference or independent pulse
 families. Failures must be retained in the report rather than excluded.
+
+## Local cyclic grid diagnostic (preregistered)
+
+For deterministic rectangular BPSK at 8192 samples/s and 8192 samples, use
+512 symbols/s, carrier offset 73 Hz, seeds 39000–39009, independent Gaussian
+I/Q noise standard deviation 0.01 and search range 100–1500 Hz. Check that the
+local cyclic grid tests at most the selected spectral frequency and one FFT
+bin to either side, stays in the configured range, never selects a strength
+below the centre strength and reports the 1024-sample cyclic-window resolution
+rather than the finer grid spacing. Record whether a local-grid frequency occurs
+within 1% of the known symbol rate, without treating it as independent evidence
+or a validated symbol rate. Run a second case with a clipped search edge and
+check the reduced number of trials. This is a fixed high-SNR fixture, not full
+rate or CPU qualification.

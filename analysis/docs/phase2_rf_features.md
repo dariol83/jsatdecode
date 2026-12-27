@@ -213,3 +213,13 @@ interval. Frequency uncertainty uses the larger of the two adjacent-lag
 frequency steps; rate mappings are nonlinear and a single symmetric number is
 only a conservative resolution bound. Supplemental peak metrics may be
 omitted to preserve the fixed result-size budget and repeatability history.
+
+For each selected spectral candidate, the cyclic delay-product method also
+examines a bounded local grid at that frequency and, where within the requested
+range, its two adjacent FFT-bin frequencies. It reports the strongest tested
+point, its strength, the number of grid trials and whether that point lies at
+the tested boundary. Its stated frequency resolution is the cyclic window's
+sample-rate/window-length, not the finer search grid. These observations use
+the same IQ data as the initiating spectral candidate, so are dependent and do
+not validate a symbol rate. A complete four-measurement group is emitted only
+when capacity allows; the additional work has not been performance-qualified.

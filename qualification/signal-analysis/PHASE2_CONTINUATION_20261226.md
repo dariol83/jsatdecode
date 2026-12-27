@@ -578,3 +578,24 @@ P2-G06 performance gate. Targeted histogram regressions additionally verify
 normalisation, amplitude scaling, zero input and bounded result size. This does
 not replace the missing broad synthetic matrices or real-capture and hardware
 qualification.
+
+## Further continuation: bounded local cyclic grid
+
+The existing cyclic delay-product estimator now also tests a selected spectral
+frequency and up to one FFT bin on either side, subject to the configured
+search bounds. It reports the strongest tested frequency and strength, trial
+count and boundary flag, with the cyclic window's nominal frequency
+resolution. The search is dependent on its initiating spectral candidate, is
+not a validated symbol rate, and does not establish a maximum outside its
+three-point grid. Complete measurement groups are omitted if result capacity
+is unavailable. The additional CPU cost has not been performance-qualified.
+
+The preregistered ten-seed high-SNR rectangular BPSK diagnostic returned a
+local-grid frequency within 1% of the known rate in 10/10 cases; details are in
+`PHASE2_LOCAL_CYCLIC_GRID_20261227.csv`. It also checked grid bounds, no loss
+relative to the centre, conservative window resolution, and a clipped search
+edge. Java 25 `mvn -o -pl analysis -am verify` passed (179 analysis JUnit
+tests, no failures/errors/skips), followed by successful focused tests after
+ensuring optional output groups are atomic. These results do not qualify other
+signal families, shaped/noisy signals, full-reactor behavior or performance.
+Phase 2 implementation and qualification remain open.

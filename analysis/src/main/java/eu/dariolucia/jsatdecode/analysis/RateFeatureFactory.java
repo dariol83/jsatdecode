@@ -9,7 +9,7 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.6", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.7", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
     @Override public int windowStride() { return 2; }
     @Override public Analyser create() { return new RateAnalyser(); }
@@ -64,6 +64,7 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         var out=new ArrayList<Measurement>();
         var peakStrengths=new ArrayList<Measurement>();
         var peakWidths=new ArrayList<Measurement>();
+        var cyclicRefinements=new ArrayList<Measurement>();
         analyseSeries(envelope,x.sampleRate(),minimum,maximum,"envelope",out,peakStrengths,peakWidths);
         // Differencing otherwise magnifies float quantisation on a pure carrier.
         if(Arrays.stream(envelopeChange).average().orElse(0) > Arrays.stream(envelope).average().orElse(0)*1e-6)
@@ -76,7 +77,7 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
                 if(candidates.size()==3)break;
             }
         }
-        for(int i=0;i<candidates.size();i++) cyclicObservation(x,start,n,candidates.get(i),i+1,out);
+        for(int i=0;i<candidates.size();i++) cyclicObservation(x,start,n,candidates.get(i),i+1,minimum,maximum,out,cyclicRefinements);
         // Rank only candidates actually tested by the dependent cyclic method.
         var cyclic=new ArrayList<double[]>();
         for(int i=0;i<candidates.size();i++) {
@@ -92,14 +93,17 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         }
         RateCandidateReconciler.append(out);
         // Reserve four measurement slots for the stateful repeatability report.
+        for(int i=0;i+3<cyclicRefinements.size() && out.size()<=184;i+=4)
+            out.addAll(cyclicRefinements.subList(i,i+4));
         for(var extra:peakStrengths)if(out.size()<188)out.add(extra);
         for(var extra:peakWidths)if(out.size()<188)out.add(extra);
         boolean hasCandidate=out.stream().anyMatch(m->m.id().contains("candidate."));
         return new Result(descriptor().id(),hasCandidate?"CANDIDATE":"INCONCLUSIVE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }
-    private static void cyclicObservation(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData x,
-                                          int start,int n,double alpha,int rank,List<Measurement> out) {
-        int length=Math.min(1024,n/4),hop=length/2,count=0; double sum=0,squares=0;
+    private record CyclicStats(double mean,double standardDeviation,int windows) { }
+    private static CyclicStats cyclicStats(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData x,
+                                           int start,int n,double alpha,int length,int hop) {
+        int count=0;double sum=0,squares=0;
         for(int first=1;first+length<=n;first+=hop) {
             double cr=0,ci=0,norm=0;
             for(int i=first;i<first+length;i++) {
@@ -109,15 +113,40 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             }
             if(norm>0) {double v=Math.hypot(cr,ci)/norm;sum+=v;squares+=v*v;count++;}
         }
-        if(count==0)return;
-        double mean=sum/count,sd=Math.sqrt(Math.max(0,squares/count-mean*mean));
+        if(count==0)return null;
+        double mean=sum/count;
+        return new CyclicStats(mean,Math.sqrt(Math.max(0,squares/count-mean*mean)),count);
+    }
+    private static void cyclicObservation(eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData x,
+                                          int start,int n,double alpha,int rank,double minimum,double maximum,
+                                          List<Measurement> out,List<Measurement> refinements) {
+        int length=Math.min(1024,n/4),hop=length/2;double step=x.sampleRate()/n;
+        CyclicStats centre=cyclicStats(x,start,n,alpha,length,hop);
+        if(centre==null)return;
         String id="cyclic.delay_product.candidate."+rank;
         String method="x[n] conjugate(x[n-1]), rectangular length="+length+", hop="+hop+
                 "; mean magnitude of per-window cyclic sums, dependent on the selected spectral peak";
-        out.add(new Measurement(id+".frequency",alpha,"Hz",x.sampleRate()/n,method));
-        out.add(new Measurement(id+".strength",mean,"ratio",null,method));
-        out.add(new Measurement(id+".window_std",sd,"ratio",null,"population standard deviation of overlapping window strengths; not independent confidence"));
-        out.add(new Measurement(id+".windows",count,"count",null,method));
+        out.add(new Measurement(id+".frequency",alpha,"Hz",step,method+"; frequency is the input spectral candidate"));
+        out.add(new Measurement(id+".strength",centre.mean(),"ratio",null,method));
+        out.add(new Measurement(id+".window_std",centre.standardDeviation(),"ratio",null,"population standard deviation of overlapping window strengths; not independent confidence"));
+        out.add(new Measurement(id+".windows",centre.windows(),"count",null,method));
+        double bestFrequency=alpha,bestStrength=centre.mean();int trials=1;
+        for(int direction:new int[]{-1,1}) {
+            double frequency=alpha+direction*step;
+            if(frequency<minimum || frequency>maximum)continue;
+            var candidate=cyclicStats(x,start,n,frequency,length,hop);
+            if(candidate==null)continue;
+            trials++;
+            if(candidate.mean()>bestStrength){bestStrength=candidate.mean();bestFrequency=frequency;}
+        }
+        String refinedMethod=method+"; strongest of up to three grid points at the selected spectral bin and adjacent bins; grid step="+step+
+                " Hz; not independent evidence or a validated symbol rate";
+        refinements.add(new Measurement(id+".local_grid.frequency",bestFrequency,"Hz",x.sampleRate()/length,refinedMethod+
+                "; uncertainty is the cyclic window's nominal frequency resolution, not the smaller grid step"));
+        refinements.add(new Measurement(id+".local_grid.strength",bestStrength,"ratio",null,refinedMethod));
+        refinements.add(new Measurement(id+".local_grid.trials",trials,"count",null,refinedMethod));
+        refinements.add(new Measurement(id+".local_grid.edge",trials==3 && bestFrequency==alpha?0:1,"flag",null,
+                "one indicates the best tested value lies at a local-grid edge; maximum may lie outside the tested grid"));
     }
     private static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out,
                                         List<Measurement> peakStrengths,List<Measurement> peakWidths) {
