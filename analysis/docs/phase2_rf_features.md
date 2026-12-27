@@ -205,3 +205,11 @@ includes its upper tail. Multiple concentrations may add a QAM/ASK-or-multilevel
 alternative. They are not symbol-rate-sampled constellation clusters: OOK,
 analogue modulation, shaping, fades and interference may look similar, and
 noise can merge the concentrations.
+
+Where result capacity allows, autocorrelation candidates include peak strength
+relative to lag-zero energy and the contiguous lag width at half peak height.
+The width is clipped at the analysed lag limits and is not a confidence
+interval. Frequency uncertainty uses the larger of the two adjacent-lag
+frequency steps; rate mappings are nonlinear and a single symmetric number is
+only a conservative resolution bound. Supplemental peak metrics may be
+omitted to preserve the fixed result-size budget and repeatability history.

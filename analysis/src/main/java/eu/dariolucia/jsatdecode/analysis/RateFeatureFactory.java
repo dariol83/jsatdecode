@@ -9,7 +9,7 @@ import java.util.List;
 
 /** Bounded nonlinear spectral, autocorrelation and targeted cyclic observations. */
 public final class RateFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.5", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.rate", "Rate candidates", "1.6", SPI_VERSION,
             1024,8192,"Nonlinear features can vanish or peak at harmonics; candidates are not confirmed symbol rates"); }
     @Override public int windowStride() { return 2; }
     @Override public Analyser create() { return new RateAnalyser(); }
@@ -62,11 +62,13 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             envelopeChange[i]=Math.abs(envelope[i]-envelope[i-1]);
             if(den>1e-20)phaseChange[i]=1-((a*c+b*d)*co+(b*c-a*d)*sn)/den;}
         var out=new ArrayList<Measurement>();
-        analyseSeries(envelope,x.sampleRate(),minimum,maximum,"envelope",out);
+        var peakStrengths=new ArrayList<Measurement>();
+        var peakWidths=new ArrayList<Measurement>();
+        analyseSeries(envelope,x.sampleRate(),minimum,maximum,"envelope",out,peakStrengths,peakWidths);
         // Differencing otherwise magnifies float quantisation on a pure carrier.
         if(Arrays.stream(envelopeChange).average().orElse(0) > Arrays.stream(envelope).average().orElse(0)*1e-6)
-            analyseSeries(envelopeChange,x.sampleRate(),minimum,maximum,"envelope_change",out);
-        analyseSeries(phaseChange,x.sampleRate(),minimum,maximum,"phase_change",out);
+            analyseSeries(envelopeChange,x.sampleRate(),minimum,maximum,"envelope_change",out,peakStrengths,peakWidths);
+        analyseSeries(phaseChange,x.sampleRate(),minimum,maximum,"phase_change",out,peakStrengths,peakWidths);
         var candidates=new ArrayList<Double>();
         for(int rank=1;rank<=3 && candidates.size()<3;rank++) {
             for(var m:List.copyOf(out)) if(m.id().matches("(envelope|envelope_change|phase_change)_spectrum\\.candidate\\."+rank)) {
@@ -89,6 +91,9 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
             out.add(new Measurement(id+".strength",cyclic.get(i)[1],"ratio",null,"mean normalised cyclic window magnitude; correlated evidence, not confidence"));
         }
         RateCandidateReconciler.append(out);
+        // Reserve four measurement slots for the stateful repeatability report.
+        for(var extra:peakStrengths)if(out.size()<188)out.add(extra);
+        for(var extra:peakWidths)if(out.size()<188)out.add(extra);
         boolean hasCandidate=out.stream().anyMatch(m->m.id().contains("candidate."));
         return new Result(descriptor().id(),hasCandidate?"CANDIDATE":"INCONCLUSIVE","Peaks and lags are alternatives, not validated symbol or bit rates",out,List.of());
     }
@@ -114,7 +119,8 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         out.add(new Measurement(id+".window_std",sd,"ratio",null,"population standard deviation of overlapping window strengths; not independent confidence"));
         out.add(new Measurement(id+".windows",count,"count",null,method));
     }
-    private static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out) {
+    private static double analyseSeries(double[] series,double rate,double minimum,double maximum,String name,List<Measurement> out,
+                                        List<Measurement> peakStrengths,List<Measurement> peakWidths) {
         int n=series.length;double mean=Arrays.stream(series).average().orElse(0),variance=0;double[] re=new double[n],im=new double[n];
         for(int i=0;i<n;i++){re[i]=series[i]-mean;variance+=re[i]*re[i];}
         // Float IQ quantisation of a constant-amplitude carrier is not a rate feature.
@@ -162,8 +168,18 @@ public final class RateFeatureFactory implements SignalFeatureFactory {
         if(correlation[0]>0){var lags=new ArrayList<Integer>();for(int lag=2;lag<Math.min(n/4,2048)-1;lag++)
                 if(rate/lag>=minimum && rate/lag<=maximum&&correlation[lag]>correlation[lag-1]&&correlation[lag]>correlation[lag+1]&&correlation[lag]/correlation[0]>.2)lags.add(lag);
             lags.sort(Comparator.comparingDouble((Integer i)->correlation[i]).reversed());
-            for(int k=0;k<Math.min(3,lags.size());k++){int lag=lags.get(k);out.add(new Measurement(name+"_autocorrelation.candidate."+(k+1),rate/lag,"Hz",rate/(lag*(lag+1.0)),
-                    "linear autocorrelation lag="+lag+"; multiples and submultiples remain possible"));}}
+            for(int k=0;k<Math.min(3,lags.size());k++) {
+                int lag=lags.get(k);String id=name+"_autocorrelation.candidate."+(k+1);
+                out.add(new Measurement(id,rate/lag,"Hz",rate/(lag*(lag-1.0)),
+                        "linear autocorrelation lag="+lag+"; uncertainty is the larger adjacent-lag frequency step; multiples and submultiples remain possible"));
+                peakStrengths.add(new Measurement(id+".relative_strength",correlation[lag]/correlation[0],"ratio",null,
+                        "linear autocorrelation at candidate lag divided by lag-zero energy; not a confidence or SNR"));
+                int left=lag,right=lag,last=Math.min(n/4,2048)-2;double half=correlation[lag]/2;
+                while(left>1 && correlation[left-1]>=half)left--;
+                while(right<last && correlation[right+1]>=half)right++;
+                peakWidths.add(new Measurement(id+".half_peak_lag_width",right-left+1,"samples",1.0,
+                        "contiguous lags at least half the candidate correlation peak; clipped at the analysed lag limits"));
+            }}
         return peaks.isEmpty()?0:peaks.getFirst()*resolution;
     }
     private static double harmonicScore(double[] power,double floor,int bin) {

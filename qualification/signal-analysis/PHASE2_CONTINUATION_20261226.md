@@ -546,3 +546,22 @@ noise sensitivity, not P2-G04 qualification. Java 25 `mvn -o -pl analysis -am
 verify` passed (174 analysis JUnit tests, no failures/errors/skips). Inspector,
 full reactor, captures and hardware were not rerun. Broader Phase 2 work and
 qualification remain open.
+
+## Further continuation: autocorrelation peak metrics
+
+The rate provider reports normalised linear-autocorrelation peak strength and
+half-height lag width when measurement capacity allows, and reserves room for
+history. Width is clipped at the analysed lag limits and is not confidence.
+The autocorrelation frequency resolution now uses the larger adjacent-lag
+frequency step, correcting the previous smaller-step value that understated
+resolution on the higher-frequency side.
+
+A periodic, 32-sample on/off envelope checks the 256 Hz lag candidate, its
+analytical zero-padded linear-correlation strength `(4096-32)/4096`, bounded
+peak width and adjacent-lag resolution. Under Java 25,
+`mvn -o -pl analysis -am verify` passed (175 analysis JUnit tests, no failures,
+errors or skips). The existing 18-cell shaped-BPSK grouped diagnostic still
+returned the known rate in its top three for 18/18 cases. This does not qualify
+other rates, shapes or signal types; Inspector, full reactor, capture and
+hardware testing were not rerun. Broader Phase 2 implementation and
+qualification remain open.
