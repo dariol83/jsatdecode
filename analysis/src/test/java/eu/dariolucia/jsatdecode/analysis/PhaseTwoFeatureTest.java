@@ -10,6 +10,55 @@ import static org.junit.jupiter.api.Assertions.*;
 
 /** Deterministic generated RF checks, not a real-capture qualification. */
 class PhaseTwoFeatureTest {
+    @Test void activityHistoryWeightsWindowsAndBoundsTheRollingHistory() {
+        int n=4096,rate=8192;float[] half=new float[n*2],quarter=new float[n*2];
+        for(int i=0;i<n;i++) {if(i>=512&&i<2560)half[2*i]=1;if(i>=512&&i<1536)quarter[2*i]=1;}
+        var request=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        var analyser=new ActivityFeatureFactory().create();SignalFeatureFactory.Result result=null;
+        for(int i=0;i<9;i++) {
+            var data=new SignalScannerFactory.ChannelData(i==0?half:quarter,(long)i*n,(long)i*1_000_000_000L,0,rate,1,63,0);
+            result=analyser.analyse(new SignalFeatureFactory.Input(1,request,data));
+        }
+        assertEquals(8,measurement(result,"activity.history.windows"));
+        assertEquals(.25,measurement(result,"activity.history.sampled_fraction"),1e-12);
+        assertEquals(8,measurement(result,"activity.history.events"));
+        analyser.reset();
+        var first=new SignalScannerFactory.ChannelData(half,0,0,0,rate,1,63,0);
+        float[] shortWindow=new float[2048*2];
+        for(int i=512;i<1024;i++)shortWindow[2*i]=1;
+        var second=new SignalScannerFactory.ChannelData(shortWindow,n,1_000_000_000L,0,rate,1,63,0);
+        analyser.analyse(new SignalFeatureFactory.Input(1,request,first));
+        result=analyser.analyse(new SignalFeatureFactory.Input(1,request,second));
+        assertEquals((2048.0+512)/(4096+2048),measurement(result,"activity.history.sampled_fraction"),1e-12);
+    }
+    @Test void activityHistoryCountsOnlySeparateObservedWindows() {
+        int n=4096,rate=8192;float[] iq=new float[n*2];
+        for(int i=0;i<n;i++)if((i>=512&&i<1024)||(i>=2048&&i<3072))iq[2*i]=1;
+        var request=new SignalScannerFactory.ChannelRequest(0,2000,1,127,n);
+        var analyser=new ActivityFeatureFactory().create();SignalFeatureFactory.Result result=null;
+        for(int i=0;i<3;i++) {
+            var data=new SignalScannerFactory.ChannelData(iq,(long)i*n,(long)i*1_000_000_000L,0,rate,1,63,0);
+            result=analyser.analyse(new SignalFeatureFactory.Input(1,request,data));
+        }
+        assertEquals(3,measurement(result,"activity.history.windows"));
+        assertEquals(.375,measurement(result,"activity.history.sampled_fraction"),1e-12);
+        assertEquals(6,measurement(result,"activity.history.events"));
+        assertEquals(0,measurement(result,"activity.history.partial_events"));
+        assertEquals(3,measurement(result,"activity.history.duration_windows.5_8"));
+        assertEquals(3,measurement(result,"activity.history.duration_windows.9_plus"));
+        assertEquals(3,measurement(result,"activity.history.inter_onset_windows.9_plus"));
+        var partialOverlap=new SignalScannerFactory.ChannelData(iq,2L*n+512,3_000_000_000L,0,rate,1,63,0);
+        assertTrue(analyser.analyse(new SignalFeatureFactory.Input(1,request,partialOverlap)).measurements().stream()
+                .noneMatch(m->m.id().equals("activity.history.windows")));
+        var next=new SignalScannerFactory.ChannelData(iq,3L*n,4_000_000_000L,0,rate,1,63,0);
+        assertEquals(4,measurement(analyser.analyse(new SignalFeatureFactory.Input(1,request,next)),"activity.history.windows"));
+        var duplicate=new SignalScannerFactory.ChannelData(iq,3L*n,5_000_000_000L,0,rate,1,63,0);
+        assertTrue(analyser.analyse(new SignalFeatureFactory.Input(1,request,duplicate)).measurements().stream()
+                .noneMatch(m->m.id().equals("activity.history.windows")));
+        var later=new SignalScannerFactory.ChannelData(iq,5L*n,6_000_000_000L,0,rate,1,63,0);
+        var changed=new SignalFeatureFactory.Input(1,request,later,SignalFeatureFactory.RateSearch.automatic(),1);
+        assertTrue(analyser.analyse(changed).measurements().stream().noneMatch(m->m.id().equals("activity.history.windows")));
+    }
     @Test void centredSymmetricPairIsReportedWithoutClaimingCommonOrigin() {
         int n=8192,rate=8192;float[] iq=new float[n*2];var random=new Random(41231);
         for(int i=0;i<n;i++) {double p=2*Math.PI*512*i/rate;

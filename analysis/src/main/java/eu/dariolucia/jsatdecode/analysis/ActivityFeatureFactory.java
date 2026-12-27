@@ -7,9 +7,72 @@ import java.util.List;
 
 /** Short-window energy activity with a low-quantile local baseline. */
 public final class ActivityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.2", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.3", SPI_VERSION,
             512, 8192, "Activity is sampled within one window, not continuous-time duty cycle"); }
-    @Override public Analyser create() { return this::analyse; }
+    @Override public Analyser create() { return new ActivityAnalyser(); }
+    private final class ActivityAnalyser implements Analyser {
+        private final double[] activeBlocks=new double[8],blockCounts=new double[8],events=new double[8],partial=new double[8];
+        private final double[][] durations=new double[4][8],intervals=new double[4][8];
+        private final String[] buckets={"1_2","3_4","5_8","9_plus"};
+        private int count;private long channel=-1,generation=-1,revision=-1,end,lastSeenIndex,lastSeenTime;
+        private double sampleRate;
+        private eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest request;
+        @Override public void reset() {count=0;channel=-1;}
+        @Override public Result analyse(Input input) {
+            var result=ActivityFeatureFactory.this.analyse(input);var data=input.samples();
+            if(channel!=input.channelId() || generation!=data.generation() || revision!=input.configurationRevision()
+                    || sampleRate!=data.sampleRate() || !input.channel().equals(request))reset();
+            if(!result.status().equals("OBSERVED"))return result;
+            var fraction=result.measurements().stream().filter(m->m.id().equals("activity.sampled_fraction")).findFirst();
+            var eventCount=result.measurements().stream().filter(m->m.id().equals("activity.events")).findFirst();
+            var partialCount=result.measurements().stream().filter(m->m.id().equals("activity.partial_events")).findFirst();
+            if(fraction.isEmpty() || eventCount.isEmpty() || partialCount.isEmpty())return result;
+            if(count>0 && (data.firstInputIndex()<=lastSeenIndex || data.timestampNanos()<=lastSeenTime))count=0;
+            if(count>0 && data.firstInputIndex()<end) {
+                lastSeenIndex=data.firstInputIndex();lastSeenTime=data.timestampNanos();
+                return result; // An overlapping snapshot contributes neither counts nor history to this result.
+            }
+            long nextEnd;
+            try {nextEnd=Math.addExact(data.firstInputIndex(),Math.multiplyExact((long)data.size(),data.decimation()));}
+            catch(ArithmeticException overflow){reset();return result;}
+            int blocks=(data.size()-data.transientSamples())/64;if(blocks<1)return result;
+            if(count==8){System.arraycopy(activeBlocks,1,activeBlocks,0,7);System.arraycopy(blockCounts,1,blockCounts,0,7);
+                System.arraycopy(events,1,events,0,7);System.arraycopy(partial,1,partial,0,7);
+                for(int i=0;i<4;i++){System.arraycopy(durations[i],1,durations[i],0,7);System.arraycopy(intervals[i],1,intervals[i],0,7);}count=7;}
+            activeBlocks[count]=fraction.get().value()*blocks;blockCounts[count]=blocks;
+            events[count]=eventCount.get().value();partial[count]=partialCount.get().value();count++;
+            int slot=count-1;
+            for(int i=0;i<4;i++) {
+                final String durationId="activity.duration_windows."+buckets[i],intervalId="activity.inter_onset_windows."+buckets[i];
+                durations[i][slot]=result.measurements().stream().filter(m->m.id().equals(durationId)).findFirst().map(Measurement::value).orElse(0.0);
+                intervals[i][slot]=result.measurements().stream().filter(m->m.id().equals(intervalId)).findFirst().map(Measurement::value).orElse(0.0);
+            }
+            channel=input.channelId();generation=data.generation();revision=input.configurationRevision();sampleRate=data.sampleRate();
+            request=input.channel();end=nextEnd;
+            lastSeenIndex=data.firstInputIndex();lastSeenTime=data.timestampNanos();
+            return withHistory(result);
+        }
+        private Result withHistory(Result result) {
+            if(count<2)return result;
+            double active=0,blocks=0,totalEvents=0,totalPartial=0;
+            for(int i=0;i<count;i++){active+=activeBlocks[i];blocks+=blockCounts[i];totalEvents+=events[i];totalPartial+=partial[i];}
+            var measurements=new ArrayList<>(result.measurements());
+            String method="up to eight non-overlapping observed snapshots; overlapping or inconclusive windows excluded; not continuous-time duty cycle";
+            measurements.add(new Measurement("activity.history.windows",count,"count",null,method));
+            measurements.add(new Measurement("activity.history.sampled_fraction",active/blocks,"fraction",null,method));
+            measurements.add(new Measurement("activity.history.events",totalEvents,"events",null,"snapshot event count; boundary events may be partial; "+method));
+            measurements.add(new Measurement("activity.history.partial_events",totalPartial,"events",null,"boundary-touching events; do not merge across gaps; "+method));
+            for(int i=0;i<4;i++) {
+                double durationCount=0,intervalCount=0;
+                for(int j=0;j<count;j++){durationCount+=durations[i][j];intervalCount+=intervals[i][j];}
+                measurements.add(new Measurement("activity.history.duration_windows."+buckets[i],durationCount,"events",null,
+                        "complete events inside individual snapshots, grouped by 64-sample duration windows; "+method));
+                measurements.add(new Measurement("activity.history.inter_onset_windows."+buckets[i],intervalCount,"events",null,
+                        "onset intervals inside individual snapshots, grouped by 64-sample windows; "+method));
+            }
+            return new Result(result.providerId(),result.status(),result.explanation(),measurements,result.hypotheses());
+        }
+    }
     private Result analyse(Input input) {
         var x=input.samples(); int start=x.transientSamples(), blocks=(x.size()-start)/64;
         if (blocks<8) return new Result(descriptor().id(),"INSUFFICIENT","Need eight 64-sample energy windows",List.of(),List.of());

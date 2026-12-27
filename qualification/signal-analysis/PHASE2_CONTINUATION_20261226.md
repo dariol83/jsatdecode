@@ -437,3 +437,24 @@ unvalidated alternative. It does not qualify real suppressed-carrier signals.
 JUnit tests, without failures, errors or skips. The full Inspector reactor and
 hardware were not rerun for this provider-only change. The remaining Phase 2
 implementation and qualification gaps listed above remain open.
+
+## Further continuation: sampled activity history
+
+The activity provider retains up to eight ordered, non-overlapping observed
+snapshots with the same channel, request, sample rate, generation and feature
+configuration. It reports block-weighted sampled occupancy, sums of snapshot
+and partial-event counts, and pooled histograms of complete in-window event
+durations and in-window onset intervals. Forward overlapping snapshots are
+skipped; duplicate or reversed snapshots reset the history. Inconclusive
+snapshots and gaps do not contribute. Partial events are not stitched, so the
+result is not a continuous duty cycle or a unique long-term event count.
+
+Synthetic regressions cover aggregation, partial counts, weighted different-size
+windows, the rolling eight-window bound, forward overlap, duplicate and
+configuration reset. They do not qualify event continuity across gaps, burst
+threshold robustness or real-signal performance. An initial offline `verify`
+failed because the Maven jar plugin was not cached; the subsequent proxied
+`mvn -pl analysis -am verify` passed under Java 25.0.2 with 166 analysis JUnit
+tests, no failures, errors or skips. The full Inspector reactor and hardware
+were not rerun for this provider-only change. Other Phase 2 implementation and
+qualification gaps remain open.

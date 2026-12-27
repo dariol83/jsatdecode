@@ -69,8 +69,14 @@ Current providers, their scope and limitations:
   yield a mean inter-onset interval and an in-window inter-onset histogram.
   Events touching a snapshot boundary are
   counted as partial and excluded from complete-duration statistics. When the
-  contrast is insufficient it returns inconclusive. Continuous-time duty cycle
-  and long-term inter-burst statistics are not established.
+  contrast is insufficient it returns inconclusive. Up to eight ordered,
+  non-overlapping observed snapshots also contribute a block-weighted sampled
+  fraction, snapshot event and partial-event counts, and pooled histograms of
+  complete in-window durations and in-window onset intervals. A gap or inconclusive
+  snapshot is not counted. Forward-moving overlapping windows are skipped;
+  duplicate or reversed windows reset the history. Partial events are not stitched, so event counts are not unique continuous
+  events. Continuous-time duty cycle and long-term inter-burst statistics are
+  not established.
 - **Carrier and sideband observations:** a Hann periodogram over the largest
   power-of-two valid tail, median density and local peaks at least ten times the
   in-band median. The strongest peak and a possible symmetric pair are selected
