@@ -1,6 +1,7 @@
 package eu.dariolucia.jsatdecode.analysis;
 
 import eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -8,24 +9,44 @@ import java.util.List;
 /** Observes timing periodicity in changes of adjacent phase increments. */
 public final class FrequencyTransitionRateFactory implements SignalFeatureFactory {
     private static final String ID="jsatdecode.rf.frequency_transition_rate";
-    @Override public Descriptor descriptor() {return new Descriptor(ID,"Frequency transition rate","1.0",SPI_VERSION,1024,8192,
+    @Override public Descriptor descriptor() {return new Descriptor(ID,"Frequency transition rate","1.1",SPI_VERSION,1024,8192,
             "Untimed frequency transitions may vanish, double, or follow unrelated interference; results are not validated symbol rates");}
     @Override public int windowStride() {return 2;}
     @Override public Analyser create() {return new Worker();}
     private static final class Worker implements FusionAnalyser {
         private double minimum,maximum,sampleRate;
         private int windowSamples;
-        @Override public void reset() { minimum=maximum=sampleRate=0;windowSamples=0; }
+        private record RatePoint(double frequency,double resolution) { }
+        private final java.util.ArrayDeque<List<RatePoint>> history=new java.util.ArrayDeque<>();
+        private long previousChannel=-1,previousGeneration,previousRevision,previousEnd,previousTime;
+        private double previousSampleRate;
+        private SignalScannerFactory.ChannelRequest previousRequest;
+        private boolean historyPrepared;
+        @Override public void reset() {
+            minimum=maximum=sampleRate=0;windowSamples=0;history.clear();historyPrepared=false;previousChannel=-1;
+        }
+        private void prepareHistory(Input input,int n) {
+            var x=input.samples();historyPrepared=false;
+            try {
+                long start=Math.addExact(x.firstInputIndex(),Math.multiplyExact((long)(x.size()-n),x.decimation()));
+                long end=Math.addExact(x.firstInputIndex(),Math.multiplyExact((long)x.size(),x.decimation()));
+                if(previousChannel!=input.channelId() || previousGeneration!=x.generation()
+                        || previousRevision!=input.configurationRevision() || previousSampleRate!=x.sampleRate()
+                        || !input.channel().equals(previousRequest) || start<previousEnd || x.timestampNanos()<previousTime)history.clear();
+                previousChannel=input.channelId();previousGeneration=x.generation();previousRevision=input.configurationRevision();
+                previousSampleRate=x.sampleRate();previousRequest=input.channel();previousEnd=end;previousTime=x.timestampNanos();historyPrepared=true;
+            } catch(ArithmeticException overflow) {history.clear();previousChannel=-1;}
+        }
         @Override public Result analyse(Input input) {
-            reset();
+            minimum=maximum=sampleRate=0;windowSamples=0;historyPrepared=false;
             var x=input.samples();int n=Math.min(8192,Integer.highestOneBit(x.size()-x.transientSamples()));
-            if(n<1024)return new Result(ID,"INSUFFICIENT","Need 1024 valid samples",List.of(),List.of());
+            if(n<1024){reset();return new Result(ID,"INSUFFICIENT","Need 1024 valid samples",List.of(),List.of());}
             double limit=Math.min(x.sampleRate()/2,input.channel().bandwidthHz());
             minimum=input.rateSearch().minimumHz();
             maximum=input.rateSearch().maximumHz()==0?limit:input.rateSearch().maximumHz();
             sampleRate=x.sampleRate();
-            if(minimum>=limit || maximum>limit)return new Result(ID,"UNSUPPORTED","Rate-search limits exceed channel bandwidth or Nyquist",List.of(),List.of());
-            windowSamples=n;
+            if(minimum>=limit || maximum>limit){reset();return new Result(ID,"UNSUPPORTED","Rate-search limits exceed channel bandwidth or Nyquist",List.of(),List.of());}
+            windowSamples=n;prepareHistory(input,n);
             int start=x.size()-n;double[] magnitudes=new double[n],sorted;
             for(int i=0;i<n;i++)magnitudes[i]=Math.hypot(x.i(start+i),x.q(start+i));
             sorted=magnitudes.clone();Arrays.sort(sorted);
@@ -91,6 +112,23 @@ public final class FrequencyTransitionRateFactory implements SignalFeatureFactor
                         "window duration multiplied by observed periodicity; does not establish a symbol rate"));
                 groups.add(new Measurement(id+".few_cycles",cycles<8?1:0,"flag",null,
                         "fewer than eight periods in the analysis window; observations can be unreliable"));
+            }
+            if(historyPrepared) {
+                var current=new ArrayList<RatePoint>();
+                for(int rank=1;rank<=3;rank++) {
+                    String id="combined_rate."+rank;Measurement frequency=null;
+                    for(var m:groups)if(m.id().equals(id+".frequency")){frequency=m;break;}
+                    if(frequency==null)continue;
+                    var point=new RatePoint(frequency.value(),frequency.uncertainty());current.add(point);
+                    int matches=1;
+                    for(var old:history)if(old.stream().anyMatch(p->Math.abs(p.frequency()-point.frequency())<=Math.max(p.resolution(),point.resolution())))matches++;
+                    groups.add(new Measurement(id+".repeat_windows",matches,"count",null,
+                            "observed non-overlapping same-configuration windows with a candidate within the larger reported resolution, including this window; correlated signals and harmonics remain possible"));
+                    groups.add(new Measurement(id+".observed_windows",history.size()+1,"count",null,
+                            "up to eight analysed non-overlapping windows, including windows with no candidate; gaps are not continuous observation"));
+                }
+                if(history.size()==7)history.removeFirst();
+                history.addLast(List.copyOf(current));historyPrepared=false;
             }
             return new Result(ID,groups.isEmpty()?"INCONCLUSIVE":"CANDIDATE",
                     "Same-window rate alternatives from available providers; a distinct conditional cyclic alternative is retained when available. Shared IQ and derived features are correlated, not independent evidence or validated rates",groups,List.of());

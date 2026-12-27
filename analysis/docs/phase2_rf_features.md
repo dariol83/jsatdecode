@@ -267,3 +267,21 @@ contain no reused evidence. Inspector can hold each plot across its own
 provider's skip with its original sample label; exported evidence is the
 current window only. The additional CPU and allocation cost requires controlled
 performance and hardware qualification.
+
+The combined rate list records how many of up to eight analysed,
+non-overlapping windows contained a candidate within the larger reported
+frequency resolution. A window with no candidate is included in the observed
+window count. History resets on channel, generation, request, sample rate or
+configuration changes, overlap, reversed timestamps, or an explicit reset;
+gaps remain unobserved. These counts help compare persistent and transient
+periodicities and are not calibrated confidence values.
+
+Inspector shows the current ranked periodicities and half/double possibilities
+at the top of RF evidence, with support and recurrence when available. Rank
+is an aid for investigating unknown signals; normal signals may yield a
+harmonic, multiple plausible rates or no candidate. On a scheduled skip the
+last summary is marked with its original input sample; it is cleared when
+its provenance changes. A fallback list uses the basic spectral and
+correlation results if the combined provider is unavailable. The exported
+snapshot remains current-window evidence and may include recurrence counts;
+it does not embed a held summary.

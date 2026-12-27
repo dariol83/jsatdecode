@@ -414,3 +414,12 @@ its provider's scheduled skips and clears them on channel, generation or
 configuration changes. Candidate frequencies, derived alternatives and their
 applicability warnings are listed in RF evidence and exported with the current
 snapshot. A conditional cyclic peak is not confirmation of a symbol rate.
+
+RF evidence starts with a concise ranked list of rate hypotheses, observed
+feature/method support, possible half/double interpretations and recurrence
+across recent observed windows. The detailed feature measurements remain below
+it. A scheduled skip keeps the last list visibly labelled with its source
+sample; closing or changing the channel or configuration clears it. These are
+practical starting points for analysing an unknown signal: a harmonic or a
+transient may rank ahead of its symbol rate, and the ranked list is not a
+calibrated probability or a decoder result.

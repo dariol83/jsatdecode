@@ -657,3 +657,35 @@ multiple true streaming partitions and gaps, carrier-branch ambiguity,
 independently characterised captures and controlled performance/hardware tests.
 The 14/18 combined OQPSK outcome may require a further ranking iteration.
 Phase 2 classification and other non-rate scope also remain open.
+
+## Practical rate-hypothesis presentation and recurrence
+
+Following the clarified operating objective, rate estimates are presented as
+ranked starting points for a human analysing an unknown signal. A wrong or
+missing candidate in an individual edge case is a limitation to characterise,
+not by itself evidence that a functional rate estimator has not been built.
+This clarification does not change the recorded P2-G03 acceptance criteria or
+claim that the formal qualification gate has passed.
+
+The combined provider now records candidate recurrence across up to eight
+non-overlapping analysed windows, including windows with no candidate; history
+is reset on provenance changes, overlap, reversed time or explicit reset. It
+compares only observed candidates within their reported resolution and does
+not change the estimator's ranking or assign probabilities. Inspector places
+ranked rates, support, recurrence and half/double possibilities at the top of
+the RF evidence, and labels a held summary with its original sample. If the
+combined result is unavailable it can show the existing basic rate groups.
+Detailed evidence and current-window export remain available separately.
+
+Java 25 `mvn -o -pl inspector -am verify` passed under a virtual X display:
+198 analysis and 54 Inspector JUnit tests, with no failures or errors in those
+modules; the hardware-dependent HackRF test was skipped. The standalone
+Inspector desktop smoke passed. Tests cover recurrence, missing candidates,
+the eight-window limit, overlap and provenance resets, real provider discovery
+and scheduled skips, ranked presentation, held provenance and fallback.
+An earlier targeted `test` invocation could not complete Inspector's dependency
+copy because reactor artifacts had not reached the package phase; the final
+`verify` run packaged them and passed. The paced scanner-on tests recorded
+225 CF32 and one CS16 dropped analysis offers in this shared-host run; controlled
+performance and live-hardware qualification remain open. No real captures were
+used in this iteration.

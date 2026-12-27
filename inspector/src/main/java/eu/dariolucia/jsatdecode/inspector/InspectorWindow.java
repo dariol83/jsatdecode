@@ -109,6 +109,7 @@ final class InspectorWindow extends JFrame {
     private JSpinner sensitivity;
     private final JLabel channelDrops = new JLabel("Analysis drops: 0");
     private final JTextArea channelFeatures = new JTextArea("Waiting for channel evidence", 8, 24);
+    private final RateHypothesisSummary rateHypothesisSummary = new RateHypothesisSummary();
     private final FrequencyDeviationPanel frequencyDeviation = new FrequencyDeviationPanel();
     private final RateEvidencePanel rateEvidence = new RateEvidencePanel();
     private final RateCorrelationPanel rateCorrelation = new RateCorrelationPanel();
@@ -622,8 +623,9 @@ final class InspectorWindow extends JFrame {
         transitionRateEvidence.apply(value);
         transitionRateCorrelation.apply(value);
         conjugateCyclicEvidence.apply(value);
-        if (value == null) { channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
+        if (value == null) { rateHypothesisSummary.update(null); channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
         var text = new StringBuilder();
+        text.append(rateHypothesisSummary.update(value)).append('\n');
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
         text.append("Rate search: ").append(value.rateSearch().minimumHz()).append("–")
                 .append(value.rateSearch().maximumHz() == 0 ? "auto" : Double.toString(value.rateSearch().maximumHz())).append(" Hz\n");
