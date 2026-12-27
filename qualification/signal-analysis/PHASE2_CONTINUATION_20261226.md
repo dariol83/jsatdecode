@@ -565,3 +565,16 @@ returned the known rate in its top three for 18/18 cases. This does not qualify
 other rates, shapes or signal types; Inspector, full reactor, capture and
 hardware testing were not rerun. Broader Phase 2 implementation and
 qualification remain open.
+
+## Follow-up integration verification
+
+After the rate grouping, amplitude evidence and correlation metric changes,
+Java 25 `mvn -pl inspector -am verify` passed under a virtual X display, with
+175 analysis and 48 Inspector JUnit tests; one hardware-dependent HackRF test
+was skipped. The separate Inspector desktop smoke passed. Paced scanner-on
+checks reported 76 dropped analysis offers for CF32 and none for CS16 in this
+run; shared-host timing varies and these observations do not establish the
+P2-G06 performance gate. Targeted histogram regressions additionally verify
+normalisation, amplitude scaling, zero input and bounded result size. This does
+not replace the missing broad synthetic matrices or real-capture and hardware
+qualification.
