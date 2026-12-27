@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Relative IQ and instantaneous-frequency observations; no calibration assumed. */
 public final class QualityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.5", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.quality", "IQ statistics", "1.6", SPI_VERSION,
             128, 8192, "Relative IQ units; component-level warning is not an ADC clipping measurement"); }
     @Override public Analyser create() { return new QualityAnalyser(); }
     private final class QualityAnalyser implements Analyser {
@@ -127,6 +127,24 @@ public final class QualityFeatureFactory implements SignalFeatureFactory {
             int low=0;while(low<n && amplitudes[low]<.25*p90)low++;
             m.add(new Measurement("envelope.low_fraction_relative_p90",(double)low/n,"fraction",1.0/n,
                     "fraction of raw sample magnitudes below one quarter of their 90th percentile; noise, fading and gating also cause low samples"));
+            // Fixed raw-sample histogram, relative to p90; the final bin includes the upper tail.
+            int[] bins=new int[32];
+            for(double amplitude:amplitudes)bins[Math.min(31,(int)(amplitude/p90*(32/1.5)))]++;
+            double[] smoothed=new double[32];
+            for(int i=0;i<32;i++) {
+                int count=bins[i]+(i>0?bins[i-1]:0)+(i<31?bins[i+1]:0);
+                smoothed[i]=(double)count/n;
+                m.add(new Measurement("envelope.relative_histogram.bin."+String.format(java.util.Locale.ROOT,"%02d",i),
+                        (double)bins[i]/n,"fraction",1.0/n,"32 equal bins on [0,1.5*p90], final bin includes upper tail; raw untimed magnitudes"));
+            }
+            int modes=0,last=-3;
+            for(int i=0;i<32;i++) {
+                double left=i>0?smoothed[i-1]:-1,right=i<31?smoothed[i+1]:-1;
+                if(smoothed[i]>=.12 && smoothed[i]>left && smoothed[i]>=right && i-last>=3){modes++;last=i;}
+            }
+            m.add(new Measurement("envelope.relative_histogram.concentrations",modes,"count",null,
+                    "local maxima in a three-bin-smoothed 32-bin raw magnitude histogram; threshold 12%, separation 3 bins; not timed symbol or constellation clusters"));
+
         }
 
         m.add(new Measurement("input.component_at_least_one",(double)high/n,"fraction",1.0/n,"relative component threshold; not ADC clipping"));

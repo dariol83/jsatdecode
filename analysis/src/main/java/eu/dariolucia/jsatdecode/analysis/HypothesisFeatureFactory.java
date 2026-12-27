@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Combines same-window measurements without calibrated confidence claims. */
 public final class HypothesisFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.4", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.5", SPI_VERSION,
             512,8192,"Untimed moment/line heuristics do not validate waveform order, coding or protocol"); }
     @Override public Analyser create() { return new Combiner(); }
     private final class Combiner implements FusionAnalyser {
@@ -48,6 +48,10 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                 if(lowFraction!=null && lowFraction>=.20 && lowFraction<=.80)
                     h.add(new Hypothesis("OOK/ASK or gated carrier","ALTERNATIVE",
                             "A substantial fraction of untimed samples has low amplitude relative to the upper envelope; noise, fades, pulse shaping and bursts can also produce this"));
+                Double modes=value(evidence,"envelope.relative_histogram.concentrations");
+                if(modes!=null && modes>=2 && modes<=32)
+                    h.add(new Hypothesis("QAM/ASK or multilevel envelope","ALTERNATIVE",
+                            "Several raw amplitude concentrations are compatible with QAM or ASK but also analogue modulation, gating, interference and pulse shaping; symbol timing and constellation clusters are unavailable"));
                 if(strongLine(evidence,p2,2) || strongLine(evidence,p4,4) || strongLine(evidence,p8,8))
                     h.add(new Hypothesis("PSK family","ALTERNATIVE","A concentrated power line can also occur with noisy PSK; amplitude modulation and interference remain possible"));
                 if(separatedFrequencyPeaks(evidence))

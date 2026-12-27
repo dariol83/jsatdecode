@@ -527,3 +527,22 @@ fixtures and cannot establish classifier accuracy or a false-alarm rate. Java
 failures/errors/skips). Inspector, full reactor, real captures and hardware
 were not rerun. Broader classification, rate estimation and their complete
 synthetic and real-signal qualification remain open.
+
+## Further continuation: untimed amplitude concentrations
+
+The quality provider reports a 32-bin magnitude histogram scaled by the sample
+p90 and a bounded count of prominent smoothed concentrations. The combiner may
+present QAM/ASK or a multilevel envelope as an alternative. It does not claim
+timed symbols, constellation clusters, QAM order, or independence from fading,
+OOK, analogue modulation and interference. Histogram and threshold details are
+carried with the measurements.
+
+The independent-seed, preregistered diagnostic results are in
+`PHASE2_AMPLITUDE_MODES_DIAGNOSTIC_20261227.csv`. The alternative occurred in
+5/5 16-QAM cases at 30 dB and 0/5 at both 12 and 3 dB; in OOK it occurred in
+5/5, 5/5 and 2/5 respectively. No tested CW or noise cases produced it (0/15
+for each). These small rectangular-pulse sets demonstrate both ambiguity and
+noise sensitivity, not P2-G04 qualification. Java 25 `mvn -o -pl analysis -am
+verify` passed (174 analysis JUnit tests, no failures/errors/skips). Inspector,
+full reactor, captures and hardware were not rerun. Broader Phase 2 work and
+qualification remain open.

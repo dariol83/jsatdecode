@@ -88,3 +88,14 @@ outcomes are diagnostics of ambiguity, not proof of no false positives; pulsed,
 fading and shaped signals are not covered. Assert that clean OOK examples
 produce the alternative, never that a modulation is validated. Preserve all
 results including misses and false alternatives.
+
+## Multi-modal amplitude diagnostic (preregistered)
+
+Use the preceding amplitude fixture generator and conditions with independent
+seeds 37000 + 1000*family + 100*SNR-index + repeat. Record the reported number
+of untimed magnitude-histogram concentrations and the rank of the tentative
+QAM/ASK-or-multilevel-envelope alternative for OOK, 16-QAM, CW and noise. The
+histogram is a sample-level distribution, not constellation clustering: OOK,
+AM, pulse shaping, AGC and overlapping signals can all have multiple modes.
+Assert a tentative alternative for clean rectangular 16-QAM; retain all other
+outcomes and abstentions. This diagnostic is not the full P2-G04 matrix.

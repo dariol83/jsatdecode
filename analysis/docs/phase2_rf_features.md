@@ -198,3 +198,10 @@ of the sample 90th percentile. A sizeable fraction can add an exploratory
 OOK/ASK-or-gated-carrier alternative when other classifier prerequisites are
 met. This is an untimed distribution: noise, pulse shaping, fading and bursts
 can give similar results, and it does not establish symbol levels or bit rate.
+
+The quality provider includes a 32-bin raw magnitude histogram relative to
+p90 and a count of prominent smoothed concentrations. The final histogram bin
+includes its upper tail. Multiple concentrations may add a QAM/ASK-or-multilevel
+alternative. They are not symbol-rate-sampled constellation clusters: OOK,
+analogue modulation, shaping, fades and interference may look similar, and
+noise can merge the concentrations.
