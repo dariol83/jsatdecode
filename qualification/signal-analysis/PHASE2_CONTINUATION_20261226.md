@@ -689,3 +689,62 @@ copy because reactor artifacts had not reached the package phase; the final
 225 CF32 and one CS16 dropped analysis offers in this shared-host run; controlled
 performance and live-hardware qualification remain open. No real captures were
 used in this iteration.
+
+## Practical modulation hypotheses
+
+The modulation feature provider now reports gated, CFO-centred second-,
+fourth- and eighth-order phase-transition moments when sufficient transitions
+are present. The combiner uses those observations with the existing spectral
+and amplitude features, keeps conflicting PSK-order alternatives, and gives
+fourth-power evidence priority over binary-looking transitions when the two
+conflict. A moderate-amplitude-variation case may retain a broad PSK
+alternative; concentrated second-power evidence can add a BPSK alternative for
+pulse-shaped signals. Separated frequency levels can support an FSK-family
+hypothesis without a narrow spectral line, and unavailable providers do not
+supply evidence. Strong carrier plus a symmetric pair can place a
+residual-carrier PCM/PSK/PM alternative near the top. These are ranked
+hypotheses for investigation, not probabilities or protocol validation.
+Inspector presents the ranked list and explanations before the detailed RF
+evidence and can fall back to basic modulation observations when fusion has no
+hypotheses.
+
+Synthetic diagnostics are preserved alongside this report:
+
+- In the 40 rectangular cases at 30 and 12 dB, BPSK and QPSK/OQPSK were
+  ranked first in their 20 cases, and the broad FSK family was first in all
+  ten 2-FSK cases. The explicit 8PSK label was first in five high-SNR cases;
+  the five 8PSK cases at 12 dB returned a broad PSK-family hypothesis. No
+  modulation hypotheses were emitted for 20 independent Gaussian noise-only
+  windows. This is a small, signal-specific set, not a false-alarm guarantee.
+- The held-out 24-case RRC-shaped BPSK/QPSK/OQPSK/8PSK set at 30 and 12 dB
+  retained a broad PSK-compatible hypothesis in the top three in 24/24 cases.
+  The family-level result does not mean the precise PSK order was identified.
+  A further fresh shaped set confirmed that BPSK appeared as an alternative
+  for the six tested BPSK cases. The earlier shaped sweep was examined during
+  tuning and is retained as a development diagnostic.
+- In ten synthetic residual-carrier PM/BPSK-subcarrier examples the residual
+  family appeared second. The selected symmetric-peak spacings ranged from 848
+  to 1039 Hz for a 1024 Hz subcarrier, illustrating why the pair spacing is a
+  clue rather than a precise subcarrier estimate. For 30 AM/OOK/16-QAM
+  diagnostic cases, the new BPSK alternative was not emitted; other signals
+  and interference may still create it.
+- Targeted regressions check ideal CW, phase-moment invariance to constant
+  frequency offset and amplitude scaling, noisy-transition gating, conflict
+  ordering, existing PSK/CPM families, and ranked-summary fallback behavior.
+  An initial regression incorrectly ranked OQPSK as BPSK; the power-line
+  ordering was corrected and the regression was rerun successfully.
+
+The classifier is a practical initial assessment, with broad alternatives when
+signal characteristics overlap. The full formal P2-G04 matrix, independently
+characterised captures, hardware and controlled P2-G06 performance checks remain
+open; individual synthetic misses do not mean the analysis functionality is
+absent.
+
+Java 25 `mvn -o -pl inspector -am verify` passed under a virtual X display:
+212 analysis and 56 Inspector JUnit tests, with no failures or errors in those
+modules; the hardware-dependent HackRF test was skipped. The standalone
+Inspector desktop smoke passed. A residual-carrier top-three assertion was
+added after that full run and passed in a focused analysis test. The paced
+scanner-on run recorded 171 CF32 and ten CS16 dropped analysis offers on this
+shared host; it does not isolate classifier cost or establish the performance
+gate. No real captures were used in this iteration.

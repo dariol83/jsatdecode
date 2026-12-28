@@ -625,6 +625,7 @@ final class InspectorWindow extends JFrame {
         conjugateCyclicEvidence.apply(value);
         if (value == null) { rateHypothesisSummary.update(null); channelFeatures.setText("Waiting for channel evidence"); updateEnabled(); return; }
         var text = new StringBuilder();
+        text.append(ModulationHypothesisSummary.format(value)).append('\n');
         text.append(rateHypothesisSummary.update(value)).append('\n');
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
         text.append("Rate search: ").append(value.rateSearch().minimumHz()).append("–")

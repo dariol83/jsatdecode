@@ -6,7 +6,7 @@ import java.util.List;
 
 /** Combines same-window measurements without calibrated confidence claims. */
 public final class HypothesisFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.5", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.6", SPI_VERSION,
             512,8192,"Untimed moment/line heuristics do not validate waveform order, coding or protocol"); }
     @Override public Analyser create() { return new Combiner(); }
     private final class Combiner implements FusionAnalyser {
@@ -17,44 +17,66 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             Double cv=value(evidence,"envelope.coefficient_of_variation"), coherence=value(evidence,"phase_increment.coherence"),
                     peak=value(evidence,"peak.to_median"), p2=value(evidence,"power2.peak_to_median"),
                     p4=value(evidence,"power4.peak_to_median"), p8=value(evidence,"power8.peak_to_median");
+            boolean transition2=transitionMoment(evidence,2),transition4=transitionMoment(evidence,4),transition8=transitionMoment(evidence,8);
+            boolean frequencyLevels=separatedFrequencyPeaks(evidence);
             // Suppressed-carrier PSK need not have a narrow line in its original spectrum.
-            boolean line = peak != null && peak >= 15 || p2 != null && p2 > 20 || p4 != null && p4 > 20 || p8 != null && p8 > 20;
+            boolean line = peak != null && peak >= 15 || p2 != null && p2 > 20 || p4 != null && p4 > 20 || p8 != null && p8 > 20
+                    || transition2 || transition4 || transition8 || frequencyLevels;
             if(cv==null || coherence==null || !line)
                 return new Result(descriptor().id(),"INCONCLUSIVE","Insufficient compatible spectral and phase evidence; unavailable input is not refutation",List.of(),List.of());
             var h=new ArrayList<Hypothesis>();
             if(cv<.03 && coherence>.9999) {
                 h.add(new Hypothesis("CW","CANDIDATE","Strong peak with nearly constant amplitude and phase increment; narrow FM or other signals remain possible"));
             } else if(cv<.30) {
-                boolean frequencyLevels=separatedFrequencyPeaks(evidence);
                 boolean slowlyVaryingPhase=!frequencyLevels && coherence>.99 && hasPhaseSpread(evidence);
                 if(frequencyLevels || slowlyVaryingPhase)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","CANDIDATE",
                         frequencyLevels ? "Separated instantaneous-frequency concentrations; phase modulation, interference and other alternatives remain possible"
                                 : "Highly coherent successive phase increments; slow phase transitions, oversampled PSK, interference and other alternatives remain possible"));
                 if(frequencyLevels) addLevelAlternatives(evidence,h);
-                boolean second=strongLine(evidence,p2,2), fourth=strongLine(evidence,p4,4), eighth=strongLine(evidence,p8,8);
-                if(second)h.add(new Hypothesis("BPSK","CANDIDATE","Second-power spectral line; CW, FSK, interference and other alternatives remain possible"));
-                if(fourth)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE","Fourth-power spectral line; timing and phase recovery are unavailable"));
+                boolean secondLine=strongLine(evidence,p2,2),fourthLine=strongLine(evidence,p4,4);
+                boolean second=secondLine || transition2, fourth=fourthLine || transition4,
+                        eighth=strongLine(evidence,p8,8) || transition8;
+                // OQPSK may have binary-looking transitions even with a strong fourth-order line.
+                boolean preferFourth=fourthLine && !secondLine && transition2;
+                String binaryReason=transition2?"Second-order phase-transition concentration; FSK, noise and interference remain possible":"Second-power spectral line; CW, FSK, interference and other alternatives remain possible";
+                if(second && !preferFourth)h.add(new Hypothesis("BPSK","CANDIDATE",binaryReason));
+                if(fourth)h.add(new Hypothesis("QPSK/OQPSK","ALTERNATIVE",transition4?"Fourth-order phase-transition concentration; timing and phase recovery are unavailable":"Fourth-power spectral line; timing and phase recovery are unavailable"));
+                if(second && preferFourth)h.add(new Hypothesis("BPSK","ALTERNATIVE",binaryReason));
                 boolean ambiguousLines=!frequencyLevels && !slowlyVaryingPhase && second && fourth && eighth;
                 if(ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE",
                         "Multiple power-line orders are compatible with continuous-phase signals as well as PSK"));
-                if(eighth)h.add(new Hypothesis("8PSK","ALTERNATIVE","Eighth-power spectral line may also arise from lower-order PSK or interference"));
+                if(eighth)h.add(new Hypothesis("8PSK","ALTERNATIVE",transition8?"Eighth-order phase-transition concentration; lower-order PSK, FSK and interference can also fit":"Eighth-power spectral line may also arise from lower-order PSK or interference"));
                 if(p2==null || p4==null || p8==null || !(second || fourth || eighth))
                     h.add(new Hypothesis("PSK family","ALTERNATIVE", "A missing or weak power line is not evidence against PSK"));
                 if(!frequencyLevels && !slowlyVaryingPhase && !ambiguousLines)h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Relatively stable envelope and variable phase; frequency levels and pulse shape are not established"));
-                if(value(evidence,"symmetric_pair.spacing")!=null)h.add(new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE","A tentative symmetric pair is compatible but is not evidence of a shared transmitter by itself"));
+                if(value(evidence,"symmetric_pair.spacing")!=null) {
+                    Double ratio=value(evidence,"symmetric_pair.center_to_pair_power");
+                    var residual=new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE",
+                            "A narrow peak with a tentative symmetric pair is compatible with a residual-carrier signal; unrelated tones and interference also fit");
+                    // A visible carrier and sidebands are a useful early alternative, not a PM proof.
+                    if(peak!=null && peak>=15 && ratio!=null && ratio>=0)h.add(Math.min(1,h.size()),residual);
+                    else h.add(residual);
+                }
             } else {
                 h.add(new Hypothesis("ASK/OOK, QAM, AM or fading","CANDIDATE","Amplitude variation is compatible with several families and with noise or interference"));
                 Double lowFraction=value(evidence,"envelope.low_fraction_relative_p90");
                 if(lowFraction!=null && lowFraction>=.20 && lowFraction<=.80)
                     h.add(new Hypothesis("OOK/ASK or gated carrier","ALTERNATIVE",
                             "A substantial fraction of untimed samples has low amplitude relative to the upper envelope; noise, fades, pulse shaping and bursts can also produce this"));
+                Double secondFraction=value(evidence,"power2.peak_fraction");
+                if(lowFraction!=null && lowFraction<.20 && coherence<.99 && secondFraction!=null && secondFraction>=.15 && strongLine(evidence,p2,2))
+                    h.add(new Hypothesis("BPSK","ALTERNATIVE",
+                            "A concentrated second-power line and varying phase are compatible with pulse-shaped BPSK; ASK, AM and interference remain possible"));
                 Double modes=value(evidence,"envelope.relative_histogram.concentrations");
                 if(modes!=null && modes>=2 && modes<=32)
                     h.add(new Hypothesis("QAM/ASK or multilevel envelope","ALTERNATIVE",
                             "Several raw amplitude concentrations are compatible with QAM or ASK but also analogue modulation, gating, interference and pulse shaping; symbol timing and constellation clusters are unavailable"));
-                if(strongLine(evidence,p2,2) || strongLine(evidence,p4,4) || strongLine(evidence,p8,8))
-                    h.add(new Hypothesis("PSK family","ALTERNATIVE","A concentrated power line can also occur with noisy PSK; amplitude modulation and interference remain possible"));
-                if(separatedFrequencyPeaks(evidence))
+                boolean pskSupport=strongLine(evidence,p2,2) || strongLine(evidence,p4,4) || strongLine(evidence,p8,8) || transition2 || transition4 || transition8;
+                if(pskSupport || cv<.38 && coherence<.995)
+                    h.add(new Hypothesis("PSK family","ALTERNATIVE",pskSupport
+                            ? "A concentrated power line or phase transition is compatible with PSK; amplitude modulation and interference remain possible"
+                            : "Moderate amplitude variation and changing phase also permit shaped or noisy PSK; QAM, AM, fading and interference remain possible"));
+                if(frequencyLevels)
                     h.add(new Hypothesis("FSK/CPFSK/MSK/GMSK or FM/PM","ALTERNATIVE","Frequency concentrations can coexist with amplitude variation, noise or interference"));
                 addLevelAlternatives(evidence,h);
                 h.add(new Hypothesis("Unknown or overlapping signals","ALTERNATIVE","The observed amplitude variation does not establish a waveform family"));
@@ -66,11 +88,23 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             Double centreRatio=value(evidence,"centred_pair.centre_to_pair_power");
             if(centreRatio!=null && centreRatio< -10)
                 h.add(new Hypothesis("Suppressed-carrier or independent tones","ALTERNATIVE","A channel-centred symmetric pair has weak centre power; unrelated signals and frequency offset remain possible"));
+            if(!h.isEmpty() && h.getFirst().status().equals("ALTERNATIVE")) {
+                var first=h.getFirst();h.set(0,new Hypothesis(first.family(),"CANDIDATE",first.explanation()));
+            }
             return new Result(descriptor().id(),"CANDIDATE","Ordinal exploratory alternatives; correlated features are not independent and no probabilities are calibrated",List.of(),h);
         }
         private Double value(List<Result> results,String id) {
-            for(var result:results)for(var measurement:result.measurements())if(measurement.id().equals(id))return measurement.value();
+            for(var result:results) {
+                if(result.status().equals("SKIPPED") || result.status().equals("UNAVAILABLE") || result.status().equals("INSUFFICIENT") || result.status().equals("UNSUPPORTED"))continue;
+                for(var measurement:result.measurements())if(measurement.id().equals(id))return measurement.value();
+            }
             return null;
+        }
+        private boolean transitionMoment(List<Result> evidence,int order) {
+            Double accepted=value(evidence,"transition_phase.accepted_fraction"),fraction=value(evidence,"transition_phase.fraction"),
+                    count=value(evidence,"transition_phase.count"),moment=value(evidence,"transition_phase.moment"+order);
+            return accepted!=null && accepted>=.6 && fraction!=null && fraction>=.001 && fraction<=.45
+                    && count!=null && count>=24 && moment!=null && moment>=.8 && moment<=1.00001;
         }
         private boolean strongLine(List<Result> evidence,Double peak,int order) {
             Double fraction=value(evidence,"power"+order+".peak_fraction");

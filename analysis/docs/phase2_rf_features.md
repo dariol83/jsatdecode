@@ -285,3 +285,34 @@ its provenance changes. A fallback list uses the basic spectral and
 correlation results if the combined provider is unavailable. The exported
 snapshot remains current-window evidence and may include recurrence counts;
 it does not embed a held summary.
+
+### Ranked modulation hypotheses
+
+The modulation feature provider measures second-, fourth- and eighth-order
+circular moments of sufficiently large adjacent-sample phase changes. Both
+samples must pass a relative amplitude gate, the increment is centred on the
+window's circular mean, and changes smaller than pi/8 are excluded. The
+accepted fraction, transition count and fraction accompany the moments. These
+are untimed sample-level observations; pulse shaping, phase noise, FSK,
+interference and residual frequency drift can alter them. They are not symbol
+clusters, recovered timing or calibrated class probabilities.
+
+The hypothesis provider uses suitable transition moments alongside existing
+power-line, envelope and frequency evidence. Separated frequency levels can
+support an FSK-family hypothesis even without a narrow spectral line; missing
+or unavailable providers are not treated as negative evidence. Where fourth-power evidence
+conflicts with binary-looking transitions, QPSK/OQPSK can rank ahead of BPSK,
+while both remain visible. Moderate amplitude variation preserves a broad PSK
+alternative; a concentrated second-power line can suggest BPSK even for a
+pulse-shaped envelope, alongside AM/ASK/QAM alternatives. A strong narrow
+carrier and a measured symmetric pair can place the residual-carrier
+PCM/PSK/PM family near the top. Symmetric peaks do not prove a shared source,
+and their spacing is not necessarily a subcarrier or symbol rate.
+
+Inspector shows the current window's ordinal modulation hypotheses and brief
+supporting explanations above the rate summary and detailed evidence. If the
+combined provider has no hypotheses, basic modulation observations can be
+shown as a fallback. The list is an aid to signal investigation; it is not a
+calibrated probability, recovered bitstream or validated decoder result. The
+JSON export remains the current feature snapshot and includes provider
+hypotheses and measurements.

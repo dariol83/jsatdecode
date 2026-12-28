@@ -99,3 +99,66 @@ histogram is a sample-level distribution, not constellation clustering: OOK,
 AM, pulse shaping, AGC and overlapping signals can all have multiple modes.
 Assert a tentative alternative for clean rectangular 16-QAM; retain all other
 outcomes and abstentions. This diagnostic is not the full P2-G04 matrix.
+
+## Phase-transition moments diagnostic (preregistered)
+
+Before running, generate rectangular BPSK, QPSK, 8PSK and continuous-phase
+2-FSK at 512 symbols/s and 8192 samples/s, 8192 samples/window and 73 Hz
+carrier offset. Use seeds `87000+1000*family+100*SNR-index+repeat`, repeats
+0–4, nominal complex SNR 30 and 12 dB. FSK deviations are ±512 Hz. Add
+independent complex Gaussian noise derived from signal power. Also run 20
+complex Gaussian noise-only windows with seeds 92000–92019. Record the
+phase-transition moment values and the ordered combined hypotheses, including
+abstentions and false alternatives. Phase-transition peaks are sample-level
+observations, not recovered symbol clusters. These fixtures use rectangular
+pulses; shaped signals, real captures and wider SNR/oversampling ranges remain
+separate checks.
+
+## Shaped PSK/OQPSK follow-up (preregistered)
+
+Before running, generate root-raised-cosine BPSK, QPSK, OQPSK and 8PSK with
+rolloff 0.35, span eight symbols, 16 samples/symbol, 8192 samples at 8192
+samples/s, and 129 Hz carrier offset. Use seeds `95000+1000*family+100*SNR-index
++repeat`, repeats 0–2 at nominal complex SNR 30 and 12 dB; Q in OQPSK is
+staggered by half a symbol. Record the ordered hypotheses and whether a broad
+PSK-compatible candidate occurs among the first three. This is a practical
+synthetic diagnostic, not validation of individual constellation order or a
+substitute for independent captures.
+
+## Independent shaped-PSK follow-up (preregistered)
+
+After examining the shaped-PSK diagnostic and preserving a PSK alternative in
+the moderate-envelope-variation region, repeat the same signal families,
+pulse shape and SNRs using fresh seeds `101000+1000*family+100*SNR-index
++repeat`, repeats 0–2, and a 211 Hz carrier offset. Record ranked hypotheses
+and broad PSK matches in the first three. This is a held-out seed/CFO check with
+the same generator, not qualification on captures or a universal accuracy
+claim.
+
+## Residual-carrier PM/subcarrier diagnostic (preregistered)
+
+Before running the satellite-oriented ranking change, synthesize a constant
+amplitude carrier with phase `0.65 * bit * sin(2*pi*1024*t)`, random BPSK data
+at 512 symbols/s, 8192 samples/s and 8192 samples/window, with 73 Hz carrier
+offset. Use seeds `106000+100*SNR-index+repeat`, repeats 0–4, nominal complex
+SNR 30 and 12 dB and independent Gaussian noise. Search a 3500 Hz full channel.
+Record the ranked residual-carrier PCM/PSK/PM hypothesis and the observed
+symmetry and carrier-to-sideband ratios. The symmetric peaks can also arise
+from unrelated signals; the test does not establish a transmitter or decoder.
+
+## Pulse-shaped BPSK evidence follow-up (preregistered)
+
+After examining the shaped-PSK results, repeat the RRC BPSK, QPSK, OQPSK and
+8PSK sweep using fresh seeds `111000+1000*family+100*SNR-index+repeat`, repeats
+0–2 at 30 and 12 dB, and 219 Hz carrier offset. Record ranked hypotheses,
+including exact order alternatives. The second-power line can also occur for
+ASK, AM and interference; this check does not validate modulation order.
+
+## Amplitude-waveform ambiguity check (preregistered)
+
+Before running, generate sinusoidal AM (modulation depth 0.8, 128 Hz tone),
+random rectangular OOK and 16-QAM, five seeds per family at 30 and 12 dB
+complex SNR. Use 8192 samples/s, 8192 samples, 512 symbols/s where relevant,
+219 Hz carrier offset and seeds `118000+1000*family+100*SNR-index+repeat`.
+Record ordered hypotheses and whether BPSK is suggested. The synthetic set
+checks competing explanations; it is not an exhaustive false-alarm estimate.

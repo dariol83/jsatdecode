@@ -423,3 +423,10 @@ sample; closing or changing the channel or configuration clears it. These are
 practical starting points for analysing an unknown signal: a harmonic or a
 transient may rank ahead of its symbol rate, and the ranked list is not a
 calibrated probability or a decoder result.
+
+The RF evidence text begins with ranked modulation hypotheses and the reason
+for each, followed by ranked rate candidates and detailed measurements. These
+are current-window initial assessments for an analyst; broad or competing
+families can remain plausible until later demodulation or capture analysis.
+When combined modulation evidence is unavailable, the display can fall back
+to the basic modulation observations and labels that fallback.

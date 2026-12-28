@@ -1,0 +1,11 @@
+snr_db,seed,residual_rank,pair_spacing,carrier_to_pair_db,ordered_hypotheses
+30,106000,2,848.0,23.361871276276894,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | QPSK/OQPSK | 8PSK | Suppressed-carrier or independent tones"
+30,106001,2,995.0,22.97679230686425,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | QPSK/OQPSK | 8PSK"
+30,106002,2,1039.0,24.134795978779437,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | QPSK/OQPSK | 8PSK | Suppressed-carrier or independent tones"
+30,106003,2,1001.0,25.263140818710127,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | QPSK/OQPSK | 8PSK | Suppressed-carrier or independent tones"
+30,106004,2,922.0,22.771034932534576,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | QPSK/OQPSK | 8PSK | Suppressed-carrier or independent tones"
+12,106100,2,967.0,23.201174611221518,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK"
+12,106101,2,898.0,21.036537536223697,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK"
+12,106102,2,937.0,22.633108396330922,"BPSK | Residual-carrier PCM/PSK/PM | FSK/CPFSK/MSK/GMSK or FM/PM | Suppressed-carrier or independent tones"
+12,106103,2,977.0,22.920653005011648,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK"
+12,106104,2,934.0,24.445457417985537,"FSK/CPFSK/MSK/GMSK or FM/PM | Residual-carrier PCM/PSK/PM | 2-FSK / 2-level FM | BPSK | Suppressed-carrier or independent tones"

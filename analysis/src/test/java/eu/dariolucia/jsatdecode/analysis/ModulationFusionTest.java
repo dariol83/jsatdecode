@@ -146,4 +146,59 @@ class ModulationFusionTest {
             assertTrue(result.hypotheses().stream().noneMatch(h->h.status().equals("VALIDATED")));
         }
     }
+    private static SignalFeatureFactory.Measurement obs(String id,double value) {
+        return new SignalFeatureFactory.Measurement(id,value,"ratio",null,"fixture");
+    }
+    @Test void phaseTransitionEvidenceRanksAndKeepsCompetingAlternatives() {
+        var base=new ArrayList<SignalFeatureFactory.Measurement>(List.of(
+                obs("envelope.coefficient_of_variation",.1),obs("phase_increment.coherence",.96),
+                obs("transition_phase.accepted_fraction",.99),obs("transition_phase.fraction",.05),obs("transition_phase.count",100),
+                obs("transition_phase.moment2",.1),obs("transition_phase.moment4",.95),obs("transition_phase.moment8",.95)));
+        var combiner=(SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create();
+        var result=combiner.combine(List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",base,List.of())));
+        assertEquals("QPSK/OQPSK",result.hypotheses().getFirst().family());
+        assertEquals("CANDIDATE",result.hypotheses().getFirst().status());
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("8PSK")));
+        base.removeIf(m->m.id().equals("transition_phase.moment2"));base.add(obs("transition_phase.moment2",.95));
+        base.add(obs("power4.peak_to_median",35));base.add(obs("power4.peak_fraction",.5));
+        result=combiner.combine(List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",base,List.of())));
+        assertEquals("QPSK/OQPSK",result.hypotheses().getFirst().family());
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("BPSK") && h.status().equals("ALTERNATIVE")));
+    }
+    @Test void noisyTransitionFractionAloneDoesNotForceClassification() {
+        var measurements=List.of(obs("envelope.coefficient_of_variation",.1),obs("phase_increment.coherence",.96),
+                obs("transition_phase.accepted_fraction",.99),obs("transition_phase.fraction",.8),obs("transition_phase.count",100),
+                obs("transition_phase.moment2",.95),obs("transition_phase.moment4",.95),obs("transition_phase.moment8",.95));
+        var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(
+                List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",measurements,List.of())));
+        assertEquals("INCONCLUSIVE",result.status());assertTrue(result.hypotheses().isEmpty());
+    }
+
+    @Test void pulseShapedBinaryEvidenceRemainsAnAlternativeToAmplitudeFamilies() {
+        var values=List.of(obs("envelope.coefficient_of_variation",.42),obs("phase_increment.coherence",.95),
+                obs("envelope.low_fraction_relative_p90",.1),obs("power2.peak_to_median",35),obs("power2.peak_fraction",.6));
+        var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(
+                List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",values,List.of())));
+        assertTrue(result.hypotheses().getFirst().family().contains("QAM"));
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("BPSK") && h.status().equals("ALTERNATIVE")));
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().equals("Unknown or overlapping signals")));
+    }
+
+    @Test void frequencyLevelsCanSupportAnFskHypothesisWithoutANarrowLine() {
+        var measurements=new ArrayList<SignalFeatureFactory.Measurement>();
+        measurements.add(obs("envelope.coefficient_of_variation",.1));measurements.add(obs("phase_increment.coherence",.8));
+        for(int i=0;i<64;i++)measurements.add(obs("frequency_deviation.bin."+String.format(java.util.Locale.ROOT,"%02d",i),
+                i==20||i==44?.5:0));
+        var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(
+                List.of(new SignalFeatureFactory.Result("fixture","OBSERVED","",measurements,List.of())));
+        assertTrue(result.hypotheses().getFirst().family().contains("FSK"));
+        assertTrue(result.hypotheses().stream().anyMatch(h->h.family().startsWith("2-FSK")));
+    }
+    @Test void unavailableMeasurementsDoNotCreateHypotheses() {
+        var measurements=List.of(obs("envelope.coefficient_of_variation",.1),obs("phase_increment.coherence",.8),obs("peak.to_median",35));
+        var result=((SignalFeatureFactory.FusionAnalyser)new HypothesisFeatureFactory().create()).combine(
+                List.of(new SignalFeatureFactory.Result("fixture","UNAVAILABLE","",measurements,List.of())));
+        assertEquals("INCONCLUSIVE",result.status());assertTrue(result.hypotheses().isEmpty());
+    }
+
 }
