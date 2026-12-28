@@ -316,3 +316,40 @@ shown as a fallback. The list is an aid to signal investigation; it is not a
 calibrated probability, recovered bitstream or validated decoder result. The
 JSON export remains the current feature snapshot and includes provider
 hypotheses and measurements.
+
+### Wide sideband region observations
+
+The spectrum provider also searches for broad excess-power regions independently
+on each side of **both** the selected channel centre and the strongest local
+peak candidate. Their reference offsets are explicit. The strongest peak need
+not be a carrier; in a suppressed-carrier signal the centre reference can be
+more useful. Observations use the existing Hann periodogram and stay within the
+requested full passband and Nyquist interval, without wrapping at an edge.
+A minimum of 32 in-band FFT bins is required. Frequency blocks contain
+`max(4, FFT-size / 512)` bins; a guard of that many bins on either side of the
+reference reduces leakage. A region comprises at least two consecutive blocks
+with mean power density above both 2.5 times the conditional median/ln(2)
+background and 1e-9 of the reference-bin density. Only complete blocks count.
+
+For each available side, detection, number of regions, and the strongest region's
+inner/outer offsets, excess-power centroid and peak, 5%–95% excess-power width,
+integrated relative excess power and peak-bin concentration are reported. A
+region touching the final complete block is flagged as potentially truncated.
+A pair yields average absolute centroid offset, offset asymmetry and left/right
+excess-power ratio. A carrier-to-selected-regions ratio is included only when
+the reference is a local peak exceeding 20 times the conditional background;
+the peak power uses five bins. These are sample-window relative measurements,
+not calibrated dBm or proof of a carrier, common source, physical modulation,
+symbol rate or transmitter-only occupied bandwidth. Multiple regions are not
+merged: the strongest is characterised and a count is supplied. Frequency
+resolution is limited by the FFT and block sizes. The conditional background
+assumes a flat, noise-dominated median; filtering, noise, leakage, fading,
+interference and a substantially occupied passband can bias detection and power.
+Single tones, especially close or leaking tones, can imitate a region. A roughly
+symmetric broad pair with a narrow peak can contribute a residual-carrier
+modulation **alternative**, not a confirmed classification.
+
+Inspector shows a same-window summary for both reference choices ahead of the
+existing detailed measurement list. The existing channel-spectrum plot provides
+the spectral view. A missing side or missing ratio is not zero power or a
+refutation; it can also mean insufficient passband, resolution or contrast.

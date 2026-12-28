@@ -81,6 +81,18 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
                 addLevelAlternatives(evidence,h);
                 h.add(new Hypothesis("Unknown or overlapping signals","ALTERNATIVE","The observed amplitude variation does not establish a waveform family"));
             }
+            Double broadOffset=value(evidence,"wide_sideband.peak.pair.mean_offset"),
+                    broadAsymmetry=value(evidence,"wide_sideband.peak.pair.offset_asymmetry"),
+                    broadResolution=value(evidence,"wide_sideband.block_width"),
+                    broadCarrier=value(evidence,"wide_sideband.peak.pair.carrier_to_sidebands"),
+                    broadLeftPeak=value(evidence,"wide_sideband.peak.left.peak_bin_fraction"),
+                    broadRightPeak=value(evidence,"wide_sideband.peak.right.peak_bin_fraction");
+            if(broadOffset!=null && broadAsymmetry!=null && broadResolution!=null && broadCarrier!=null
+                    && broadLeftPeak!=null && broadRightPeak!=null && broadLeftPeak<.45 && broadRightPeak<.45
+                    && broadAsymmetry<=.25*broadOffset+broadResolution
+                    && h.stream().noneMatch(candidate -> candidate.family().equals("Residual-carrier PCM/PSK/PM")))
+                h.add(Math.min(1,h.size()),new Hypothesis("Residual-carrier PCM/PSK/PM","ALTERNATIVE",
+                        "A narrow peak with approximately symmetric broad excess regions is compatible with a residual-carrier signal; independent signals and interference also fit"));
             if(value(evidence,"sinusoidal_phase.modulation_index")!=null)
                 h.add(new Hypothesis("Sinusoidal FM/PM","ALTERNATIVE","A conditional single-tone phase model fits; the phase trajectory cannot distinguish physical FM from PM"));
             if(cv>=.30 && value(evidence,"symmetric_pair.spacing")!=null)
