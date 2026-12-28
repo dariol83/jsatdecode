@@ -17,8 +17,10 @@ class LiveAutomaticTrialsTest {
   }
  }
  @Test void syntheticLiveEvidenceProducesTentativeOutput() throws Exception {
-  var factory=new eu.dariolucia.jsatdecode.analysis.StandardAutomaticTrialFactory();
-  var session=factory.create(7,List.of(new eu.dariolucia.jsatdecode.analysis.AssistedDemodulatorFactory()));
+  var factory=java.util.ServiceLoader.load(AutomaticTrialFactory.class).findFirst().orElseThrow();
+  var providers=java.util.ServiceLoader.load(SignalDemodulatorFactory.class).stream().map(java.util.ServiceLoader.Provider::get)
+          .filter(p->p.descriptor().id().equals("jsatdecode.demod.assisted_strobe")).toList();
+  assertEquals(1,providers.size());var session=factory.create(7,providers);
   try(var live=new LiveAutomaticTrials(7,session)) {
    var m=List.of(new SignalFeatureFactory.Measurement("combined_rate.1.frequency",512,"Hz",1.0,"synthetic"));
    var h=List.of(new SignalFeatureFactory.Hypothesis("BPSK","CANDIDATE","synthetic"));
@@ -29,6 +31,10 @@ class LiveAutomaticTrialsTest {
    String status=live.advance(data,evidence);long until=System.nanoTime()+java.util.concurrent.TimeUnit.SECONDS.toNanos(3);
    while(!status.contains("TENTATIVE") && System.nanoTime()<until){Thread.sleep(2);status=live.advance(data,evidence);}
    assertTrue(status.contains("TENTATIVE"),status);assertTrue(status.contains("tentative symbols"),status);
+   var observation=live.observation();assertNotNull(observation);assertEquals("jsatdecode.demod.assisted_strobe",observation.output().providerId());
+   assertEquals(512,observation.output().symbols().size());assertEquals(512,observation.configuration().symbolRate());
+   live.advance(new SignalScannerFactory.ChannelData(new float[2],8195,0,1,8192,1,0,0),evidence);
+   assertNull(live.observation(),"A gap clears the previously displayed symbol block");
   }
  }
 }

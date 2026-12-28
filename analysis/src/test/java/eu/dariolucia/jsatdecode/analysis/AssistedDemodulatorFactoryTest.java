@@ -95,8 +95,8 @@ class AssistedDemodulatorFactoryTest {
         var out=trial.accept(new ChannelData(data,0,0,1,FS,1,0,0));assertEquals("INVALID",out.status());assertTrue(out.symbols().isEmpty());
     }
     @Test void unsupportedProfilesAreExplicitAndServiceIsRegistered() {
-        var factory=new AssistedDemodulatorFactory();assertFalse(factory.descriptor().families().contains(Family.MSK));
-        assertThrows(UnsupportedOperationException.class,()->factory.create(new Configuration(Family.MSK,FS,512,0,0,8,1,.5)));
+        var factory=new AssistedDemodulatorFactory();assertFalse(factory.descriptor().families().contains(Family.GMSK));
+        assertThrows(UnsupportedOperationException.class,()->factory.create(new Configuration(Family.GMSK,FS,512,0,0,8,1,.5)));
         assertTrue(ServiceLoader.load(SignalDemodulatorFactory.class).stream().anyMatch(x->x.get().descriptor().id().equals("jsatdecode.demod.assisted_strobe")));
     }
 }

@@ -3,3 +3,4 @@ eu.dariolucia.jsatdecode.analysis.CoarsePskDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.TimingPskDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.TrackingPskDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.GardnerPskDemodulatorFactory
+eu.dariolucia.jsatdecode.analysis.GardnerCostasPskDemodulatorFactory

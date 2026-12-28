@@ -35,12 +35,23 @@ public final class DemodulationTrialPlanner {
             double period=snapshot.sampleRate()/rate;
             boolean psk=family==Family.BPSK || family==Family.QPSK;
             String preferred=psk && period>=2 && period<=64 && Math.abs(period-Math.rint(period))<1e-8?"jsatdecode.demod.timing_psk":
-                    psk && period>=4 && period<=64?"jsatdecode.demod.gardner_psk":"jsatdecode.demod.assisted_strobe";
+                    psk && period>=4 && period<=64?"jsatdecode.demod.gardner_costas_psk":"jsatdecode.demod.assisted_strobe";
             SignalDemodulatorFactory selected=null;for(var p:factories)if(p.descriptor().id().equals(preferred) && p.descriptor().families().contains(family)){selected=p;break;}
+            if(selected==null && preferred.equals("jsatdecode.demod.gardner_costas_psk"))for(var p:factories)if(p.descriptor().id().equals("jsatdecode.demod.gardner_psk") && p.descriptor().families().contains(family)){selected=p;break;}
             if(selected==null)for(var p:factories)if(p.descriptor().families().contains(family)){selected=p;break;}
             if(selected==null)continue;
             var cfg=new Configuration(family,snapshot.sampleRate(),rate,f,0,period/2,1,.5);
             out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory same-window rate and family; peak is only a carrier prior; amplitude and timing are defaults, not lock or validation"));
+        }
+        // Preserve the family/rate-first budget, then spend any spare slots on
+        // simultaneous tracking alongside the integer-grid acquisition trial.
+        for(var plan:List.copyOf(out)) {
+            if(out.size()>=4)break;
+            if(!plan.providerId().equals("jsatdecode.demod.timing_psk") || plan.configuration().sampleRate()/plan.configuration().symbolRate()<4)continue;
+            for(var provider:factories)if(provider.descriptor().id().equals("jsatdecode.demod.gardner_costas_psk")
+                    && provider.descriptor().families().contains(plan.configuration().family())) {
+                out.add(new Plan(provider.descriptor().id(),plan.configuration(),"Alternative tracking trial; initial carrier, rate and timing remain tentative"));break;
+            }
         }
         return List.copyOf(out);
     }

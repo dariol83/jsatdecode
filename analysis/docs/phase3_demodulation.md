@@ -211,8 +211,8 @@ consumed samples, keeps source indices and FIR provenance, limits each handoff t
 when history or the bounded runner queue drops data. The runner resets trials
 at such gaps. Starting, stopping, channel removal and scanner shutdown release
 the session. Results are shown as bounded text with tentative status and drop
-counts; it does not yet provide continuous plots, export or a dedicated
-lossless channel-stream subscription. Fast channels can routinely exceed the
+counts. A later continuation adds a live constellation and latest-block export;
+the history poll remains different from a dedicated lossless stream subscription. Fast channels can routinely exceed the
 retained/pollable history or processing budget; check the counters. RF evidence
 is available for the channel currently monitored in Inspector; selecting another
 channel can leave the trial waiting for matching evidence. Never infer a frame
@@ -261,3 +261,74 @@ noise/fading/clock-offset cases and the remaining Phase 3 quality gates still
 require qualification. In particular this work does not implement residual
 carrier PM/subcarrier recovery, GMSK, carrier recovery for the Gardner provider,
 or a general quality-ranked trial scheduler.
+
+## Combined carrier/timing tracking and live output continuation
+
+`jsatdecode.demod.gardner_costas_psk` adds an independent BPSK/QPSK trial
+combining the preceding fractional Gardner timing loop with an amplitude-normalised,
+decision-directed carrier loop. Configuration supplies the initial carrier
+prior, symbol rate and initial timing; this is not a blind wide-range carrier
+acquirer. The carrier loop updates every channel sample with phase gain 0.01,
+frequency gain 0.000025 and frequency-correction clamp ±0.05 rad/sample.
+Carrier phase and frequency, timing phase and period all persist across
+contiguous blocks and reset at gaps, transients, generation/format changes or
+explicit reset. The output explains the estimated carrier correction and timing
+period. Phase ambiguity remains (180° BPSK, 90° QPSK). It makes no carrier,
+timing or frame-lock claim and has no matched filter, AGC, calibrated soft LLR,
+cycle-slip detector, lock-loss metric or interference qualification. Noise-only
+signals may still produce tentative symbol output.
+
+For fractional PSK samples/symbol the automatic planner prefers the new
+provider when advertised, falling back to fixed-carrier Gardner. For integer
+ratios it keeps the coarse timing-grid trial and, if a slot remains in the
+four-trial budget, proposes a separate combined tracking trial. The latter
+still starts from the feature peak and the default timing, rather than inheriting
+the coarse trial's estimates. Other family/rate candidates retain priority.
+
+Inspector displays a downsampled constellation from the most recently received
+actual automatic trial output block; its label identifies trial, provider,
+family and symbol count. **Export latest automatic symbols** writes that block
+as non-overwriting JSON, with trial ID, automatic parameter origin, provider,
+configuration, status, channel generation, filter delay, source sample
+positions, uncalibrated soft metrics and derived hard signs. These configuration
+values are initial proposed parameters, not necessarily the final tracked
+carrier/timing estimates. The export is a bounded latest block, not a complete
+continuous recording. A generation/configuration change, input gap or rejected
+block clears the stored plot/export observation; stale queued results before a
+gap cannot repopulate it. Feature/session and plot updates do not touch the
+source recorder. More complete stage plots, selected persistent soft-bit
+streams, quality ranking and live-resource qualification remain open.
+
+The independently generated deterministic rectangular-symbol fixture used
+8.008 actual versus 8 nominal samples/symbol, initial fractional timing,
+0.35 rad initial carrier phase, and carrier offsets −3 and +3 Hz at 8192
+samples/s. For each BPSK/QPSK combination and each noise setting (no noise or
+independent Gaussian I/Q noise with standard deviation 0.1 relative to unit
+signal power, about 17 dB complex-input SNR), the first 30,000 of 200,000
+samples were excluded for settling. Each of the eight cases then scored 21,228
+symbols against known truth, after one fixed legal PSK phase rotation per run:
+zero bit errors and zero symbol slips. This scores 21,228 BPSK bits or 42,456
+QPSK bits per case; it does not score the discarded acquisition interval. The
+predeclared acceptance is at least 20,000 symbols, no symbol slips and fewer than
+1% bit errors per scored symbol. A separate QPSK case checks exact equality
+between one 60,000-sample block and six 10,000-sample blocks and verifies a gap
+against a new trial. These narrow high-SNR tests are not a measured operating
+range or the full Phase 3 quality gate; no independent receiver comparison,
+low-SNR sweep, burst, shaped-pulse, or hardware/capture evaluation was performed.
+
+Verification for this continuation: the complete JDK 25 Maven reactor `package`
+build passed, including analysis, source, Inspector, mission decoder,
+integration and deployment modules. The Inspector JUnit suite skipped four
+graphical-desktop tests in the headless environment; one HackRF test requiring
+the POSIX native test double was also skipped. The paced scanner/receiver and
+recorder checks ran, but did not qualify the new automatic trials under live
+hardware load. A subsequent focused run recompiles the final Inspector label and exercises
+live output/export, constellation rendering and combined carrier/timing tests. An old test that still marked
+MSK unsupported was corrected to check the still-unsupported GMSK profile; the
+live integration test now discovers the analysis provider through the same
+ServiceLoader boundary used by Inspector.
+In the full run's existing sustained-default-load fixtures with scanning enabled,
+the CF32 and CS16 cases reported 918 and 74 dropped analysis blocks respectively
+(out of 4,096 offers each); those tests still passed their existing acceptance
+criteria. These fixtures did not enable the new automatic-trial UI. The counts
+are environment-dependent and are not measurements of the new trial overhead.

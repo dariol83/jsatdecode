@@ -53,6 +53,7 @@ final class InspectorWindow extends JFrame {
         default void exportFeatures(long id, Path path) { }
         default void startAutomaticDemodulation(long id) { }
         default void stopAutomaticDemodulation() { }
+        default void exportAutomaticDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation observation, Path path) { }
         default void runDemodulation(long id, String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) { }
         default void exportDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,
                                         eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output, Path path) { }
@@ -100,6 +101,11 @@ final class InspectorWindow extends JFrame {
     private final JButton exportFeatures = new JButton("Export RF evidence...");
     private final JButton startAutoTrials = new JButton("Start automatic trials");
     private final JButton stopAutoTrials = new JButton("Stop automatic trials");
+    private final JButton exportAutoTrials = new JButton("Export latest automatic symbols...");
+    private final JLabel autoPlotTitle = new JLabel("No automatic symbol block");
+    private final TrialConstellationPanel autoConstellation = new TrialConstellationPanel(null);
+    private eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation autoObservation;
+    private long autoObservationChannel=-1;
     private final JLabel autoTrialsStatus = new JLabel("Automatic trials off");
     private final JButton assistedDemodulation = new JButton("Assisted demodulation snapshot...");
     private final JLabel channelTitle = new JLabel("No channels");
@@ -306,6 +312,7 @@ final class InspectorWindow extends JFrame {
         assistedDemodulation.addActionListener(event -> requestAssistedDemodulation());
         startAutoTrials.addActionListener(event -> actions.startAutomaticDemodulation(activeChannelId));
         stopAutoTrials.addActionListener(event -> actions.stopAutomaticDemodulation());
+        exportAutoTrials.addActionListener(event -> requestAutomaticExport());
         exportChannel.addActionListener(event -> {
             if (activeChannelId < 0) { inputError(new IllegalArgumentException("No channel is open")); return; }
             JFileChooser chooser = new JFileChooser();
@@ -571,7 +578,7 @@ final class InspectorWindow extends JFrame {
         activeChannel = channelActive ? channels.getFirst() : null;
         activeChannelId = activeChannel == null ? -1 : activeChannel.id();
         if (previous != null && (activeChannel == null || previous.id() != activeChannel.id()
-                || previous.generation() != activeChannel.generation())) displayFeatures(null);
+                || previous.generation() != activeChannel.generation())) { displayFeatures(null); displayAutomaticObservation(-1,null); }
         if (activeChannel == null) {
             channelTitle.setText("No channels");
             channelOffset.setText(" ");
@@ -622,6 +629,29 @@ final class InspectorWindow extends JFrame {
         requestedProviderBudget=value;
     }
 
+    void displayAutomaticObservation(long channelId, eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation observation) {
+        requireEdt();
+        if(observation!=null && (activeChannel==null || activeChannelId!=channelId || activeChannel.generation()!=observation.output().generation())) observation=null;
+        if(autoObservation==observation && autoObservationChannel==channelId)return;
+        autoObservation=observation;autoObservationChannel=channelId;
+        autoConstellation.apply(observation==null?null:observation.output());
+        if(observation==null)autoPlotTitle.setText("No automatic symbol block");
+        else {
+            var output=observation.output();
+            String range=output.symbols().isEmpty()?"":(" | source samples "+output.symbols().getFirst().inputSampleIndex()+"–"+output.symbols().getLast().inputSampleIndex());
+            autoPlotTitle.setText("Trial "+observation.trialId()+" — "+output.family()+" — "+output.providerId()+" — "+output.symbols().size()+" tentative symbols"+range);
+        }
+        updateEnabled();
+    }
+    private void requestAutomaticExport() {
+        if(autoObservation==null || activeChannelId!=autoObservationChannel)return;
+        var chooser=new JFileChooser();chooser.setDialogTitle("Export latest tentative automatic symbol block as JSON");
+        if(chooser.showSaveDialog(this)==JFileChooser.APPROVE_OPTION){
+            Path file=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+            if(!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json"))file=file.resolveSibling(file.getFileName()+".json");
+            actions.exportAutomaticDemodulation(autoObservationChannel,autoObservation,file);
+        }
+    }
     void displayAutomaticTrials(String text) { requireEdt(); autoTrialsStatus.setText("<html>"+text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")+"</html>"); }
 
     void displayFeatures(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot value) {
@@ -826,6 +856,9 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 25, startAutoTrials);
         fullRow(panel, 26, stopAutoTrials);
         fullRow(panel, 27, autoTrialsStatus);
+        fullRow(panel, 28, autoPlotTitle);
+        fullRow(panel, 29, autoConstellation);
+        fullRow(panel, 30, exportAutoTrials);
         return panel;
     }
 
@@ -1112,6 +1145,8 @@ final class InspectorWindow extends JFrame {
         exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         startAutoTrials.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         stopAutoTrials.setEnabled(connected && !closing);
+        exportAutoTrials.setEnabled(connected && !closing && !channelBusy && activeChannel!=null && autoObservation!=null
+                && activeChannelId==autoObservationChannel && autoObservation.output().generation()==activeChannel.generation());
         assistedDemodulation.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportFeatures.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive && displayedFeatures != null);
         retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);

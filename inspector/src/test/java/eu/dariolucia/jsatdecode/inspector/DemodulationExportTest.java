@@ -25,4 +25,11 @@ class DemodulationExportTest {
         assertTrue(text.contains("\"bit_count\":6"));assertTrue(text.contains("\"hard_bits\":[0,1,0,1,0,1]"));
     }
 
+    @Test void automaticExportIsMarkedAndRetainsRawMetrics() throws Exception {
+        var cfg=new Configuration(Family.BPSK,8192,512,0,0,8,1,.5);
+        var out=new Output("automatic-test",Family.BPSK,"TENTATIVE","mapping",3,2,4,true,List.of(new Symbol(100,.25,.5,0,.5,null)));
+        var file=dir.resolve("automatic.json");DemodulationExport.write(file,9,cfg,out,false,42L);String text=Files.readString(file);
+        assertTrue(text.contains("\"assisted\":false"));assertTrue(text.contains("\"trial_id\":42"));assertTrue(text.contains("\"parameter_origin\":\"automatic_proposal\""));assertTrue(text.contains("\"soft_metrics\":[0.5]"));
+        assertTrue(text.contains("\"input_index\":100"));assertTrue(text.contains("\"fractional_input_samples\":0.25"));
+    }
 }

@@ -8,11 +8,14 @@ import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData;
 final class LiveAutomaticTrials implements AutoCloseable {
     private final long channelId; private final AutomaticTrialFactory.Session session;
     private long generation=-1, cursor=-1, evidenceIndex=-1, missing; private int decimation,delay; private double rate;
+    private boolean matchingEvidence;
     private String latest="Waiting for RF evidence";
     LiveAutomaticTrials(long channelId,AutomaticTrialFactory.Session session){this.channelId=channelId;this.session=session;}
     long channelId(){return channelId;}
+    AutomaticTrialFactory.Observation observation(){return matchingEvidence?session.latestObservation():null;}
     String advance(ChannelData data,SignalFeatureFactory.Snapshot evidence){
-        if(evidence==null || evidence.channelId()!=channelId || evidence.generation()!=data.generation() || evidence.sampleRate()!=data.sampleRate())return "Waiting for matching RF evidence";
+        matchingEvidence=evidence!=null && evidence.channelId()==channelId && evidence.generation()==data.generation() && evidence.sampleRate()==data.sampleRate();
+        if(!matchingEvidence)return "Waiting for matching RF evidence";
         if(generation!=data.generation() || decimation!=data.decimation() || delay!=data.delayInputSamples() || rate!=data.sampleRate()){
             if(generation!=data.generation())evidenceIndex=-1;
             generation=data.generation();decimation=data.decimation();delay=data.delayInputSamples();rate=data.sampleRate();cursor=-1;

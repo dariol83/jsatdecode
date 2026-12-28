@@ -12,9 +12,15 @@ import java.nio.file.StandardOpenOption;
 final class DemodulationExport {
     private DemodulationExport() { }
     static void write(Path path,long channelId,Configuration cfg,Output output) throws IOException {
+        write(path,channelId,cfg,output,true,null);
+    }
+    static void write(Path path,long channelId,Configuration cfg,Output output,boolean assisted) throws IOException {
+        write(path,channelId,cfg,output,assisted,null);
+    }
+    static void write(Path path,long channelId,Configuration cfg,Output output,boolean assisted,Long trialId) throws IOException {
         if(channelId<1 || cfg.family()!=output.family())throw new IllegalArgumentException("Trial metadata mismatch");
-        var b=new StringBuilder("{\n\"schema\":\"jsatdecode.demodulation.v1\",\n\"assisted\":true,\n\"provider\":").append(q(output.providerId()))
-                .append(",\n\"family\":").append(q(cfg.family().name())).append(",\n\"status\":").append(q(output.status()))
+        var b=new StringBuilder("{\n\"schema\":\"jsatdecode.demodulation.v1\",\n\"assisted\":").append(assisted).append(",\n\"provider\":").append(q(output.providerId()))
+                .append(",\n\"trial_id\":").append(trialId==null?"null":trialId).append(",\n\"parameter_origin\":").append(q(assisted?"user_supplied":"automatic_proposal")).append(",\n\"family\":").append(q(cfg.family().name())).append(",\n\"status\":").append(q(output.status()))
                 .append(",\n\"channel_id\":").append(channelId).append(",\n\"generation\":").append(output.generation())
                 .append(",\n\"sample_rate_hz\":").append(cfg.sampleRate()).append(",\n\"symbol_rate_hz\":").append(cfg.symbolRate())
                 .append(",\n\"carrier_offset_hz\":").append(cfg.carrierOffsetHz()).append(",\n\"phase_radians\":").append(cfg.phaseRadians())

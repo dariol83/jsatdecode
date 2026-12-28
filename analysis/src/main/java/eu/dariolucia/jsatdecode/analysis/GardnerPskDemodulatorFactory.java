@@ -10,23 +10,24 @@ public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFact
     private static final String ID = "jsatdecode.demod.gardner_psk";
     @Override public Descriptor descriptor() { return new Descriptor(ID, "0.1", SPI_VERSION, List.of(Family.BPSK, Family.QPSK),
             "Gardner fractional timing tracking, fixed assisted carrier; no lock assessment or matched filter"); }
-    @Override public Trial create(Configuration c) {
+    @Override public Trial create(Configuration c) { return create(c, false); }
+    static Trial create(Configuration c, boolean carrierTracking) {
         if (c.family()!=Family.BPSK && c.family()!=Family.QPSK) throw new UnsupportedOperationException("BPSK/QPSK only");
         double p=c.sampleRate()/c.symbolRate();
         if (p<4 || p>64) throw new UnsupportedOperationException("Requires 4–64 channel samples per symbol");
-        return new Worker(c,p);
+        return new Worker(c,p,carrierTracking);
     }
     private static final class Worker implements Trial {
-        private final Configuration c; private final double nominal, step; private final double[] re=new double[256], im=new double[256];
-        private long generation=-1,expected,origin,ordinal; private int decimation,delay; private double phase,next,period;
-        Worker(Configuration c,double nominal){this.c=c;this.nominal=nominal;step=2*Math.PI*c.carrierOffsetHz()/c.sampleRate();}
+        private final Configuration c; private final double nominal, step; private final boolean carrierTracking; private final double[] re=new double[256], im=new double[256];
+        private long generation=-1,expected,origin,ordinal; private int decimation,delay; private double phase,next,period,fineFrequency;
+        Worker(Configuration c,double nominal,boolean carrierTracking){this.c=c;this.nominal=nominal;this.carrierTracking=carrierTracking;step=2*Math.PI*c.carrierOffsetHz()/c.sampleRate();}
         public void reset(){generation=-1;}
         private void initialise(ChannelData d) {
             ordinal=0; origin=d.firstInputIndex()+(long)d.transientSamples()*d.decimation(); phase=c.phaseRadians();
-            period=nominal; next=c.timingOffsetSamples(); while(next<nominal/2+1)next+=nominal;
+            period=nominal; fineFrequency=0; next=c.timingOffsetSamples(); while(next<nominal/2+1)next+=nominal;
         }
         private double interp(double[] samples,double at){long i=(long)Math.floor(at);double f=at-i;return samples[(int)(i&255)]*(1-f)+samples[(int)((i+1)&255)]*f;}
-        private Output result(ChannelData d,String status,String text,boolean reset,List<Symbol> symbols){return new Output(ID,c.family(),status,text,d.generation(),d.delayInputSamples(),d.decimation(),reset,symbols);}
+        private Output result(ChannelData d,String status,String text,boolean reset,List<Symbol> symbols){return new Output(carrierTracking?"jsatdecode.demod.gardner_costas_psk":ID,c.family(),status,text,d.generation(),d.delayInputSamples(),d.decimation(),reset,symbols);}
         public Output accept(ChannelData d) {
             if(d.size()>65536)throw new IllegalArgumentException("At most 65536 samples");
             if(d.sampleRate()!=c.sampleRate()){reset();return result(d,"UNSUPPORTED","Sample rate differs",true,List.of());}
@@ -56,9 +57,20 @@ public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFact
                     period=Math.max(nominal*.98,Math.min(nominal*1.02,period+.0001*err));
                     next+=period+.04*err;
                 }
-                ordinal++;phase=Math.IEEEremainder(phase+step,2*Math.PI);
+                double correction=0;
+                if(carrierTracking) {
+                    double magnitude=Math.hypot(x,y);
+                    if(magnitude>1e-12 && Double.isFinite(magnitude)) {
+                        double error=c.family()==Family.BPSK?Math.signum(x)*y/magnitude:
+                                (Math.signum(x)*y-Math.signum(y)*x)/magnitude;
+                        error=Math.max(-1,Math.min(1,error));
+                        fineFrequency=Math.max(-.05,Math.min(.05,fineFrequency+.000025*error));
+                        correction=.01*error;
+                    }
+                }
+                ordinal++;phase=Math.IEEEremainder(phase+step+fineFrequency+correction,2*Math.PI);
             }
-            return result(d,out.isEmpty()?"ACQUIRING":"TENTATIVE","Fractional Gardner timing, estimated period "+period+" samples; fixed carrier; no lock assessment",discontinuity,out);
+            return result(d,out.isEmpty()?"ACQUIRING":"TENTATIVE","Fractional Gardner timing, estimated period "+period+" samples; "+(carrierTracking?"carrier correction "+(fineFrequency*c.sampleRate()/(2*Math.PI))+" Hz":"fixed carrier")+"; no lock assessment",discontinuity,out);
         }
     }
 }
