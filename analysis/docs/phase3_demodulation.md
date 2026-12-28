@@ -85,3 +85,16 @@ are not tracked after acquisition; changes, gaps, resets and invalid samples
 cause a fresh acquisition. Blocks shorter than 1,024 samples do not acquire and
 are not buffered. In Inspector select the coarse provider explicitly; the
 carrier-offset field is a branch prior, not an asserted true carrier value.
+
+## Experimental PSK timing grid
+
+The separately selectable `jsatdecode.demod.timing_psk` provider adds a bounded
+integer timing-grid search to coarse BPSK/QPSK carrier acquisition. It requires
+an assisted symbol rate yielding an integer 2–64 channel samples/symbol. For
+each possible block boundary it compares the mean squared magnitude of
+carrier-corrected rectangular symbol integrals and selects the centre of the
+best boundary. The timing field is ignored for this provider. Unsupported
+sample-rate ratios return `UNSUPPORTED` with no symbols. This is a fixed,
+one-time estimate, intended for approximately rectangular symbols; it does not
+track timing drift or establish timing lock. Constant signals, pulse shaping,
+noise and interference can produce misleading or ambiguous maxima.

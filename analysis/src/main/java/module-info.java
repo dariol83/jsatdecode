@@ -5,7 +5,7 @@ module eu.dariolucia.jsatdecode.analysis {
     uses eu.dariolucia.jsatdecode.api.source.SampleSourceFactory;
     uses eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory;
     uses eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory;
-    provides eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory with eu.dariolucia.jsatdecode.analysis.AssistedDemodulatorFactory, eu.dariolucia.jsatdecode.analysis.CoarsePskDemodulatorFactory;
+    provides eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory with eu.dariolucia.jsatdecode.analysis.AssistedDemodulatorFactory, eu.dariolucia.jsatdecode.analysis.CoarsePskDemodulatorFactory, eu.dariolucia.jsatdecode.analysis.TimingPskDemodulatorFactory;
     provides eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory with
             eu.dariolucia.jsatdecode.analysis.QualityFeatureFactory,
             eu.dariolucia.jsatdecode.analysis.ActivityFeatureFactory,

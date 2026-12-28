@@ -61,3 +61,12 @@ zero-input QPSK fixture remains acquiring without emitting symbols. Focused
 coarse and assisted tests passed. This is a narrow synthetic sanity check;
 off-bin frequency, noise, shaped pulses, tracking, timing
 recovery and real captures require further implementation and qualification.
+
+## Integer-grid timing continuation
+
+A deterministic 8,192-sample rectangular BPSK fixture, with 64 Hz offset and
+an intentionally wrong supplied timing, selected the correct 8-sample centre
+and recovered 512 symbols up to BPSK polarity. A non-integer 8192/500
+samples-per-symbol fixture returned `UNSUPPORTED`. The focused timing, coarse
+PSK and assisted-provider test suites passed; broader QPSK, pulse-shaped,
+noise, fractional-rate, drift, desktop and real-capture qualification remains.

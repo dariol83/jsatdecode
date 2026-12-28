@@ -8,12 +8,15 @@ import java.util.List;
 /** Bounded power-spectrum carrier acquisition followed by a fixed assisted strobe. */
 public final class CoarsePskDemodulatorFactory implements SignalDemodulatorFactory {
     private static final String ID="jsatdecode.demod.coarse_psk";
+    private final boolean autoTiming;
+    public CoarsePskDemodulatorFactory(){this(false);}
+    CoarsePskDemodulatorFactory(boolean autoTiming){this.autoTiming=autoTiming;}
     @Override public Descriptor descriptor(){return new Descriptor(ID,"0.1",SPI_VERSION,List.of(Family.BPSK,Family.QPSK),
             "Coarse Mth-power carrier acquisition; assisted symbol rate and timing; phase ambiguity; no tracking or lock claim");}
-    @Override public Trial create(Configuration c){if(c.family()!=Family.BPSK && c.family()!=Family.QPSK)throw new UnsupportedOperationException("Only BPSK/QPSK");return new Worker(c);}
+    @Override public Trial create(Configuration c){if(c.family()!=Family.BPSK && c.family()!=Family.QPSK)throw new UnsupportedOperationException("Only BPSK/QPSK");return new Worker(c,autoTiming);}
     private static final class Worker implements Trial {
-        final Configuration config;Trial delegate;long generation=-1,expected;int decimation,delay;
-        Worker(Configuration c){config=c;}
+        final Configuration config;final boolean autoTiming;Trial delegate;long generation=-1,expected;int decimation,delay;
+        Worker(Configuration c,boolean autoTiming){config=c;this.autoTiming=autoTiming;}
         public void reset(){if(delegate!=null)delegate.close();delegate=null;generation=-1;}
         public Output accept(ChannelData d){
             if(d.size()>65536)throw new IllegalArgumentException("At most 65536 samples");
@@ -40,14 +43,29 @@ public final class CoarsePskDemodulatorFactory implements SignalDemodulatorFacto
                     for(int k=1;k<order;k++){double t=u*x-v*y;v=u*y+v*x;u=t;}rr+=u;ii+=v;}
                 double phase=Math.atan2(ii,rr)/order;
                 if(order==4)phase-=Math.PI/4; // QPSK reference lies on diagonal.
-                var c=new Configuration(config.family(),config.sampleRate(),config.symbolRate(),f,phase,config.timingOffsetSamples(),config.amplitude(),config.ookThreshold());
+                double timing=config.timingOffsetSamples();
+                if(autoTiming) {
+                    double period=d.sampleRate()/config.symbolRate();int samples=(int)Math.rint(period);
+                    if(samples<2 || samples>64 || Math.abs(period-samples)>1e-8)return result(d,"UNSUPPORTED","Automatic timing requires an integer 2–64 samples/symbol",reset,List.of());
+                    double bestScore=-1;int bestStart=0;
+                    for(int offset=0;offset<samples;offset++) {
+                        double score=0;int blocks=0;
+                        for(int j=offset;j+samples<=n;j+=samples){double ar=0,ai=0;for(int k=0;k<samples;k++){
+                            int t=j+k;double angle=-2*Math.PI*f*t/d.sampleRate(),co=Math.cos(angle),sn=Math.sin(angle),a=d.i(start+t),b=d.q(start+t);
+                            ar+=a*co-b*sn;ai+=a*sn+b*co;
+                        }score+=ar*ar+ai*ai;blocks++;}
+                        if(blocks>0 && score/blocks>bestScore){bestScore=score/blocks;bestStart=offset;}
+                    }
+                    timing=(bestStart+samples/2.0)%samples;
+                }
+                var c=new Configuration(config.family(),config.sampleRate(),config.symbolRate(),f,phase,timing,config.amplitude(),config.ookThreshold());
                 delegate=new AssistedDemodulatorFactory().create(c);
                 var o=delegate.accept(d);
-                return result(d,o.status(),"Coarse carrier "+f+" Hz, phase "+phase+" rad; Mth-power ambiguity remains; fixed supplied timing; no tracking or lock",true,o.symbols());
+                return result(d,o.status(),"Coarse carrier "+f+" Hz, phase "+phase+" rad; timing "+timing+" samples; Mth-power ambiguity remains; no tracking or lock",true,o.symbols());
             }
             var o=delegate.accept(d);if(o.status().equals("INVALID")){reset();return result(d,"INVALID","Invalid input; carrier acquisition reset",true,List.of());}
             return result(d,o.status(),"Fixed acquired carrier; phase ambiguity remains; no tracking or lock",reset,o.symbols());
         }
-        private Output result(ChannelData d,String status,String text,boolean reset,List<Symbol> symbols){return new Output(ID,config.family(),status,text,d.generation(),d.delayInputSamples(),d.decimation(),reset,symbols);}
+        private Output result(ChannelData d,String status,String text,boolean reset,List<Symbol> symbols){return new Output(autoTiming?"jsatdecode.demod.timing_psk":ID,config.family(),status,text,d.generation(),d.delayInputSamples(),d.decimation(),reset,symbols);}
     }
 }
