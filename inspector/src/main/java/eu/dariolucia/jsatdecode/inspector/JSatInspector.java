@@ -483,6 +483,11 @@ public final class JSatInspector {
 
         @Override
         public void runDemodulation(long id, String providerId, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) {
+            runDemodulation(id,providerId,configuration,java.util.Map.of());
+        }
+        @Override
+        public void runDemodulation(long id, String providerId, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration, java.util.Map<String,Double> parameters) {
+            var providerParameters=java.util.Map.copyOf(parameters);
             window.setChannelBusy(true,"Running assisted snapshot trial...");
             submit(() -> {
                 try {
@@ -499,8 +504,8 @@ public final class JSatInspector {
                         }
                     }
                     if(selected==null)throw new IllegalStateException("Demodulator provider unavailable");
-                    var output=AssistedSnapshotTrial.run(selected,configuration,data);
-                    onEdt(()->{window.setChannelBusy(false,"Assisted snapshot trial complete");window.displayDemodulation(id,configuration,output);});
+                    var output=AssistedSnapshotTrial.run(selected,configuration,data,providerParameters);
+                    onEdt(()->{window.setChannelBusy(false,"Assisted snapshot trial complete");window.displayDemodulation(id,configuration,output,providerParameters);});
                 } catch(Exception | java.util.ServiceConfigurationError e) {
                     LOG.log(System.Logger.Level.WARNING,"Assisted demodulation failed",e);
                     onEdt(()->window.setChannelBusy(false,"Assisted trial failed: "+e.getMessage()));
@@ -519,9 +524,15 @@ public final class JSatInspector {
         @Override
         public void exportDemodulation(long id,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
                                        eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output,Path path) {
+            exportDemodulation(id,cfg,output,path,java.util.Map.of());
+        }
+        @Override
+        public void exportDemodulation(long id,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
+                                       eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output,Path path,java.util.Map<String,Double> parameters) {
+            var providerParameters=java.util.Map.copyOf(parameters);
             window.setChannelBusy(true,"Exporting tentative symbols...");
             submit(()-> {
-                try {DemodulationExport.write(path,id,cfg,output);onEdt(()->window.setChannelBusy(false,"Exported "+path));}
+                try {DemodulationExport.write(path,id,cfg,output,true,null,providerParameters);onEdt(()->window.setChannelBusy(false,"Exported "+path));}
                 catch(Exception e){LOG.log(System.Logger.Level.WARNING,"Demodulation export failed",e);onEdt(()->window.setChannelBusy(false,"Export failed: "+e.getMessage()));}
             });
         }

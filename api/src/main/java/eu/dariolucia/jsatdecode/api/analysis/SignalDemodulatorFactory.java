@@ -65,9 +65,27 @@ public interface SignalDemodulatorFactory {
             if(generation<0||filterDelayInputSamples<0||inputSamplesPerChannelSample<1||symbols.size()>32768)throw new IllegalArgumentException("Invalid demodulator output");
         }
     }
+    /** Optional provider-specific numeric parameter. Bounds are inclusive; units and defaults are explicit. */
+    record Parameter(String id, String label, String unit, double defaultValue, double minimum, double maximum) {
+        public Parameter {
+            Objects.requireNonNull(id); Objects.requireNonNull(label); Objects.requireNonNull(unit);
+            if(!id.matches("[a-z][a-z0-9_]{0,47}") || label.isBlank() || label.length()>120 || unit.length()>32
+                    || !Double.isFinite(defaultValue) || !Double.isFinite(minimum) || !Double.isFinite(maximum)
+                    || minimum>maximum || defaultValue<minimum || defaultValue>maximum)
+                throw new IllegalArgumentException("Invalid provider parameter");
+        }
+    }
     Descriptor descriptor();
+    /** Numeric parameters requested for the specified family; default providers need none. */
+    default List<Parameter> parameters(Family family) { Objects.requireNonNull(family); return List.of(); }
     /** Create an independent trial, or throw UnsupportedOperationException for an unsupported family. */
     Trial create(Configuration configuration);
+    /** Create with provider-specific values. Existing providers explicitly reject unexpected parameters. */
+    default Trial create(Configuration configuration, java.util.Map<String,Double> parameters) {
+        Objects.requireNonNull(parameters);
+        if(!parameters.isEmpty()) throw new UnsupportedOperationException("Provider does not accept additional parameters");
+        return create(configuration);
+    }
     /** Single-thread-owned streaming state. Implementations must not retain an input buffer. */
     interface Trial extends AutoCloseable {
         /** Blocks are limited to 65536 samples. Gaps or generation changes reset state; overlap is rejected. */

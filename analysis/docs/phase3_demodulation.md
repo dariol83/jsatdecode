@@ -332,3 +332,76 @@ the CF32 and CS16 cases reported 918 and 74 dropped analysis blocks respectively
 (out of 4,096 offers each); those tests still passed their existing acceptance
 criteria. These fixtures did not enable the new automatic-trial UI. The counts
 are environment-dependent and are not measurements of the new trial overhead.
+
+## Assisted residual-carrier PM and BPSK subcarrier continuation
+
+`jsatdecode.demod.residual_pm_bpsk` is an exploratory trial for a residual
+carrier phase-modulated by a sinusoidal BPSK subcarrier. It uses the configured
+carrier offset and initial carrier phase as priors; a narrow phase/frequency
+loop follows a residual carrier offset (phase gain 0.002, frequency gain
+0.000001 per sample, correction clamp ±0.02 rad/sample). The carrier-corrected
+instantaneous phase is mixed with a user-specified subcarrier and averaged over
+a rectangular symbol interval. The real output and its signed soft statistic
+are in radians; positive supports bit 0. A block's mean absolute recovered
+symbol phase is reported only as conditional evidence, not as a validated
+modulation index. All nonempty output remains `TENTATIVE` and no carrier,
+subcarrier, symbol, frame or protocol lock is claimed. An all-zero input block
+produces no symbols and resets the trial.
+
+This first profile requires a strong, unambiguous residual carrier, modest PM
+phase excursions, a sinusoidal subcarrier, known subcarrier frequency and
+phase, known integer symbol rate with 8–64 samples/symbol, and assisted symbol
+centres. It rejects a subcarrier below 1.25 times the symbol rate or a nominal
+carrier/sideband allocation outside Nyquist. The nominal bandwidth test does not
+guarantee suppression of rectangular pulse sidelobes or PM harmonics. There
+is no subcarrier acquisition/tracking, matched pulse-shaping filter, adaptive
+symbol timing, calibrated LLR, validated modulation-index estimate, line-code
+processing or FEC. Subcarrier phase error can cause polarity ambiguity or loss
+of output; a user must adjust it. The frequency and phase refer to the first
+valid sample of the actual snapshot/trial, not an absolute clock. The generic
+amplitude and OOK-threshold fields are unused by this phase-based profile.
+Automatic trial planning does not yet construct this parameterised profile.
+
+The input must preserve the residual carrier and both modulation sidebands.
+Each output position denotes the nominal symbol centre in input-sample units;
+the reported filter delay is the channel FIR delay. Integration also needs the
+future half of the symbol plus one interpolation sample before it can emit the
+result. Gaps, retunes, transients, invalid samples and format changes reset the
+carrier, subcarrier and integrate-and-dump state; overlaps are rejected.
+
+The demodulator SPI now has optional, bounded provider-specific numeric
+parameter descriptors and a `create(configuration, parameters)` overload.
+Existing providers continue to use their original constructor and reject
+unexpected extra values. Inspector's assisted snapshot dialog prompts for
+provider-specific values when declared, and the JSON export records them under
+`provider_parameters`. This extension does not alter automatic-trial inputs or
+the existing snapshot/automatic export conventions.
+
+A deterministic independent transmitter generated 12,000 random rectangular
+symbols at 512 symbols/s and 8,192 samples/s, with a 1,024 Hz sinusoidal
+subcarrier, 0.6 rad subcarrier phase, 0.8 rad PM index, 0.4 rad initial carrier
+phase and carrier offsets −1/+1 Hz. Four cases used no noise or independent
+Gaussian I/Q noise of standard deviation 0.05 (approximately 23 dB complex
+input SNR). After excluding the first 1,000 symbols for settling, each case
+scored 10,999 known-truth bits with zero errors and zero symbol slips; the last
+symbol was not emitted before the end of the fixture. The test fixes the
+subcarrier frequency/phase and symbol timing, and does not qualify blind
+acquisition. Separate synthetic checks compare one 60,000-sample block with six
+10,000-sample blocks and exercise reset on gap and invalid IQ; the final focused
+checks also cover zero input, large source indices and Inspector's
+provider-parameter/export path. This is not a general operating envelope or the
+complete Phase 3 quality gate. Carrier/subcarrier acquisition, varied PM
+indices and pulse shapes, lower SNR, burst/fade/interference, real captures,
+hardware and live-resource qualification remain open.
+
+Verification: the JDK 25 full Maven reactor `package` run passed, including
+mission decoder and provider-integration modules. It preceded the final
+all-zero-input guard and constellation-unit label; a subsequent focused
+analysis/Inspector package run covers those changes, large sample indices,
+parameter forwarding and JSON export. Four graphical-desktop tests and one
+HackRF native-test-double test were skipped. In the full run's existing
+sustained-default-load scanner fixtures, 3,015/4,096 CF32 and 4/4,096 CS16
+analysis blocks were dropped; the fixtures still met their existing checks and
+did not activate the new assisted PM trial. These environment-dependent
+drops do not measure PM trial performance, but leave live load and continuity
+qualification open.

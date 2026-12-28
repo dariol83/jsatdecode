@@ -55,8 +55,11 @@ final class InspectorWindow extends JFrame {
         default void stopAutomaticDemodulation() { }
         default void exportAutomaticDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation observation, Path path) { }
         default void runDemodulation(long id, String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) { }
+        default void runDemodulation(long id, String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration, Map<String,Double> parameters) { if(!parameters.isEmpty())throw new UnsupportedOperationException("Provider parameters unavailable");runDemodulation(id,provider,configuration); }
         default void exportDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,
                                         eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output, Path path) { }
+        default void exportDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,
+                                        eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output, Path path, Map<String,Double> parameters) { if(!parameters.isEmpty())throw new UnsupportedOperationException("Provider parameter export unavailable");exportDemodulation(id,configuration,output,path); }
         void close(InspectorSettings settings);
     }
 
@@ -924,7 +927,8 @@ final class InspectorWindow extends JFrame {
         } catch (IllegalArgumentException e) { inputError(e); }
     }
 
-    private record TrialChoice(String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Family family) {
+    private record TrialChoice(String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Family family,
+                               eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory factory) {
         @Override public String toString(){return family+" — "+provider;}
     }
     private void requestAssistedDemodulation() {
@@ -934,7 +938,7 @@ final class InspectorWindow extends JFrame {
             for(var factory:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)) {
                 var d=factory.descriptor();
                 if(d.spiVersion()!=eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.SPI_VERSION || !ids.add(d.id()))continue;
-                for(var family:d.families())if(choices.size()<64)choices.add(new TrialChoice(d.id(),family));
+                for(var family:d.families())if(choices.size()<64)choices.add(new TrialChoice(d.id(),family,factory));
             }
             if(choices.isEmpty())throw new IllegalStateException("No compatible demodulator service is available");
             var family=new JComboBox<>(choices.toArray(TrialChoice[]::new));
@@ -952,11 +956,32 @@ final class InspectorWindow extends JFrame {
             var cfg=new eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration(choice.family(),sampleRate,
                     Double.parseDouble(rate.getText().trim()),Double.parseDouble(frequency.getText().trim()),Double.parseDouble(phase.getText().trim()),
                     Double.parseDouble(timing.getText().trim()),Double.parseDouble(amplitude.getText().trim()),Double.parseDouble(threshold.getText().trim()));
-            actions.runDemodulation(activeChannelId,choice.provider(),cfg);
+            var descriptors=List.copyOf(choice.factory().parameters(choice.family()));
+            if(descriptors.size()>16)throw new IllegalArgumentException("Provider supplied too many additional parameters");
+            var parameters=new LinkedHashMap<String,Double>();
+            if(!descriptors.isEmpty()) {
+                var extra=new JPanel(new GridLayout(0,2,4,4));
+                var inputs=new LinkedHashMap<eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Parameter,JTextField>();
+                var names=new java.util.HashSet<String>();
+                for(var descriptor:descriptors){
+                    if(!names.add(descriptor.id()))throw new IllegalArgumentException("Duplicate provider parameter: "+descriptor.id());
+                    var input=new JTextField(Double.toString(descriptor.defaultValue()));inputs.put(descriptor,input);
+                    scannerField(extra,descriptor.label()+" ("+descriptor.unit()+")",input);
+                }
+                if(JOptionPane.showConfirmDialog(this,extra,"Provider-specific trial parameters",JOptionPane.OK_CANCEL_OPTION)!=JOptionPane.OK_OPTION)return;
+                for(var entry:inputs.entrySet()){
+                    double value=Double.parseDouble(entry.getValue().getText().trim());var descriptor=entry.getKey();
+                    if(!Double.isFinite(value)||value<descriptor.minimum()||value>descriptor.maximum())throw new IllegalArgumentException("Invalid "+descriptor.label());
+                    parameters.put(descriptor.id(),value);
+                }
+            }
+            actions.runDemodulation(activeChannelId,choice.provider(),cfg,Map.copyOf(parameters));
         } catch(java.util.ServiceConfigurationError | RuntimeException e) { inputError(new IllegalArgumentException(e.getMessage(),e)); }
     }
     void displayDemodulation(long channelId,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
-                             eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output) {
+                             eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output) { displayDemodulation(channelId,cfg,output,Map.of()); }
+    void displayDemodulation(long channelId,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
+                             eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output,Map<String,Double> parameters) {
         requireEdt();if(activeChannel==null || activeChannelId!=channelId || activeChannel.generation()!=output.generation())return;
         var text=new StringBuilder("Assisted snapshot trial; no timing or carrier lock is established.\n")
                 .append(output.explanation()).append("\nFamily: ").append(cfg.family()).append(" | symbol rate: ").append(cfg.symbolRate())
@@ -964,6 +989,7 @@ final class InspectorWindow extends JFrame {
         if(!output.symbols().isEmpty())text.append("First source emission index: ").append(output.symbols().getFirst().inputSampleIndex())
                 .append("; channel filter delay: ").append(output.filterDelayInputSamples()).append(" input samples; decimation: ")
                 .append(output.inputSamplesPerChannelSample()).append(".\n");
+        if(!parameters.isEmpty())text.append("Provider parameters: ").append(parameters).append('\n');
         text.append("\nCandidate hard bits (derived from soft signs):\n");
         for(var symbol:output.symbols())for(double soft:symbol.softMetrics())text.append(soft>=0?'0':'1');
         var area=new JTextArea(text.toString(),18,70);area.setEditable(false);area.setLineWrap(true);area.setWrapStyleWord(true);area.setCaretPosition(0);
@@ -975,7 +1001,7 @@ final class InspectorWindow extends JFrame {
             if(chooser.showSaveDialog(this)==JFileChooser.APPROVE_OPTION) {
                 Path file=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
                 if(!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json"))file=file.resolveSibling(file.getFileName()+".json");
-                actions.exportDemodulation(channelId,cfg,output,file);
+                actions.exportDemodulation(channelId,cfg,output,file,parameters);
             }
         }
     }

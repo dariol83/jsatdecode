@@ -32,4 +32,11 @@ class DemodulationExportTest {
         assertTrue(text.contains("\"assisted\":false"));assertTrue(text.contains("\"trial_id\":42"));assertTrue(text.contains("\"parameter_origin\":\"automatic_proposal\""));assertTrue(text.contains("\"soft_metrics\":[0.5]"));
         assertTrue(text.contains("\"input_index\":100"));assertTrue(text.contains("\"fractional_input_samples\":0.25"));
     }
+    @Test void exportPreservesProviderSpecificParameters() throws Exception {
+        var cfg=new Configuration(Family.RESIDUAL_CARRIER_PM,8192,512,0,.2,7.5,1,.5);
+        var out=new Output("residual",Family.RESIDUAL_CARRIER_PM,"TENTATIVE","fixture",3,7,4,true,List.of(new Symbol(123,.5,.7,0,.7,null)));
+        var file=dir.resolve("residual.json");DemodulationExport.write(file,9,cfg,out,true,null,java.util.Map.of("subcarrier_hz",1024.,"subcarrier_phase_radians",.6));
+        String text=Files.readString(file);assertTrue(text.contains("\"provider_parameters\":{\"subcarrier_hz\":1024.0,\"subcarrier_phase_radians\":0.6}"));
+        assertThrows(IllegalArgumentException.class,()->DemodulationExport.write(dir.resolve("invalid.json"),9,cfg,out,true,null,java.util.Map.of("x",Double.NaN)));
+    }
 }

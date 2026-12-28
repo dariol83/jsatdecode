@@ -18,6 +18,12 @@ final class DemodulationExport {
         write(path,channelId,cfg,output,assisted,null);
     }
     static void write(Path path,long channelId,Configuration cfg,Output output,boolean assisted,Long trialId) throws IOException {
+        write(path,channelId,cfg,output,assisted,trialId,java.util.Map.of());
+    }
+    static void write(Path path,long channelId,Configuration cfg,Output output,boolean assisted,Long trialId,java.util.Map<String,Double> parameters) throws IOException {
+        parameters=java.util.Map.copyOf(parameters);
+        if(parameters.size()>16 || parameters.entrySet().stream().anyMatch(e->!e.getKey().matches("[a-z][a-z0-9_]{0,47}") || !Double.isFinite(e.getValue())))
+            throw new IllegalArgumentException("Invalid provider parameters");
         if(channelId<1 || cfg.family()!=output.family())throw new IllegalArgumentException("Trial metadata mismatch");
         var b=new StringBuilder("{\n\"schema\":\"jsatdecode.demodulation.v1\",\n\"assisted\":").append(assisted).append(",\n\"provider\":").append(q(output.providerId()))
                 .append(",\n\"trial_id\":").append(trialId==null?"null":trialId).append(",\n\"parameter_origin\":").append(q(assisted?"user_supplied":"automatic_proposal")).append(",\n\"family\":").append(q(cfg.family().name())).append(",\n\"status\":").append(q(output.status()))
@@ -28,6 +34,12 @@ final class DemodulationExport {
                 .append(",\n\"ook_threshold\":").append(cfg.ookThreshold()).append(",\n\"filter_delay_input_samples\":").append(output.filterDelayInputSamples())
                 .append(",\n\"input_samples_per_channel_sample\":").append(output.inputSamplesPerChannelSample())
                 .append(",\n\"explanation\":").append(q(output.explanation()))
+                .append(",\n\"provider_parameters\":{");
+        boolean firstParameter=true;
+        for(var entry:new java.util.TreeMap<>(parameters).entrySet()){
+            if(!firstParameter)b.append(',');firstParameter=false;b.append(q(entry.getKey())).append(':').append(entry.getValue());
+        }
+        b.append("}")
                 .append(",\n\"soft_convention\":\"uncalibrated signed metric; positive favours bit 0; mapping is provider-specific, see explanation\",\n\"symbol_count\":").append(output.symbols().size())
                 .append(",\n\"bit_count\":").append(output.symbols().stream().mapToInt(s->s.softMetrics().size()).sum())
                 .append(",\n\"symbols\":[");
