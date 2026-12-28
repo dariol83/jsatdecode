@@ -1,0 +1,53 @@
+package eu.dariolucia.jsatdecode.analysis;
+
+import eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory;
+import eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelData;
+import eu.dariolucia.jsatdecode.dsp.fft.ComplexFft;
+import java.util.List;
+
+/** Bounded power-spectrum carrier acquisition followed by a fixed assisted strobe. */
+public final class CoarsePskDemodulatorFactory implements SignalDemodulatorFactory {
+    private static final String ID="jsatdecode.demod.coarse_psk";
+    @Override public Descriptor descriptor(){return new Descriptor(ID,"0.1",SPI_VERSION,List.of(Family.BPSK,Family.QPSK),
+            "Coarse Mth-power carrier acquisition; assisted symbol rate and timing; phase ambiguity; no tracking or lock claim");}
+    @Override public Trial create(Configuration c){if(c.family()!=Family.BPSK && c.family()!=Family.QPSK)throw new UnsupportedOperationException("Only BPSK/QPSK");return new Worker(c);}
+    private static final class Worker implements Trial {
+        final Configuration config;Trial delegate;long generation=-1,expected;int decimation,delay;
+        Worker(Configuration c){config=c;}
+        public void reset(){if(delegate!=null)delegate.close();delegate=null;generation=-1;}
+        public Output accept(ChannelData d){
+            if(d.size()>65536)throw new IllegalArgumentException("At most 65536 samples");
+            if(d.sampleRate()!=config.sampleRate()){reset();return result(d,"UNSUPPORTED","Sample rate differs",true,List.of());}
+            if(generation==d.generation() && d.decimation()==decimation && d.delayInputSamples()==delay && d.firstInputIndex()<expected)
+                return result(d,"OVERLAP","Overlapping samples rejected",false,List.of());
+            boolean reset=generation<0 || generation!=d.generation() || d.firstInputIndex()!=expected || d.decimation()!=decimation || d.delayInputSamples()!=delay || d.transientSamples()>0;
+            if(reset){if(delegate!=null)delegate.close();delegate=null;}
+            try{expected=Math.addExact(d.firstInputIndex(),Math.multiplyExact((long)d.size(),d.decimation()));}catch(ArithmeticException e){reset();return result(d,"INVALID","Input index overflow",true,List.of());}
+            generation=d.generation();decimation=d.decimation();delay=d.delayInputSamples();
+            if(delegate==null){
+                int n=Integer.highestOneBit(d.size()-d.transientSamples());n=Math.min(n,8192);
+                if(n<1024)return result(d,"ACQUIRING","Need 1024 contiguous samples in one block; no symbols emitted",reset,List.of());
+                int order=config.family()==Family.BPSK?2:4,start=d.transientSamples();double[] re=new double[n],im=new double[n];
+                for(int i=0;i<n;i++) {double a=d.i(start+i),b=d.q(start+i);if(!Double.isFinite(a)||!Double.isFinite(b)){reset();return result(d,"INVALID","Invalid IQ",true,List.of());}
+                    double u=a,v=b;for(int k=1;k<order;k++){double x=u*a-v*b;v=u*b+v*a;u=x;}re[i]=u;im[i]=v;}
+                new ComplexFft(n).forward(re,im);double best=0,total=0;int peak=0;
+                for(int i=0;i<n;i++){double p=re[i]*re[i]+im[i]*im[i];total+=p;if(p>best){best=p;peak=i;}}
+                if(!(total>0) || best/total<.02)return result(d,"ACQUIRING","No concentrated power spectral line; no lock claimed",reset,List.of());
+                int signed=peak>=n/2?peak-n:peak;double spacing=d.sampleRate()/n,branch=d.sampleRate()/order;
+                double f=signed*spacing/order;f+=Math.rint((config.carrierOffsetHz()-f)/branch)*branch;
+                if(Math.abs(f)>=d.sampleRate()/2)return result(d,"ACQUIRING","Carrier branch outside Nyquist",reset,List.of());
+                double rr=0,ii=0;for(int i=0;i<n;i++){double a=d.i(start+i),b=d.q(start+i),angle=-2*Math.PI*f*i/d.sampleRate(),co=Math.cos(angle),si=Math.sin(angle);double x=a*co-b*si,y=a*si+b*co,u=x,v=y;
+                    for(int k=1;k<order;k++){double t=u*x-v*y;v=u*y+v*x;u=t;}rr+=u;ii+=v;}
+                double phase=Math.atan2(ii,rr)/order;
+                if(order==4)phase-=Math.PI/4; // QPSK reference lies on diagonal.
+                var c=new Configuration(config.family(),config.sampleRate(),config.symbolRate(),f,phase,config.timingOffsetSamples(),config.amplitude(),config.ookThreshold());
+                delegate=new AssistedDemodulatorFactory().create(c);
+                var o=delegate.accept(d);
+                return result(d,o.status(),"Coarse carrier "+f+" Hz, phase "+phase+" rad; Mth-power ambiguity remains; fixed supplied timing; no tracking or lock",true,o.symbols());
+            }
+            var o=delegate.accept(d);if(o.status().equals("INVALID")){reset();return result(d,"INVALID","Invalid input; carrier acquisition reset",true,List.of());}
+            return result(d,o.status(),"Fixed acquired carrier; phase ambiguity remains; no tracking or lock",reset,o.symbols());
+        }
+        private Output result(ChannelData d,String status,String text,boolean reset,List<Symbol> symbols){return new Output(ID,config.family(),status,text,d.generation(),d.delayInputSamples(),d.decimation(),reset,symbols);}
+    }
+}

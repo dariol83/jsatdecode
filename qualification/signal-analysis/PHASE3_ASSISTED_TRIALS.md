@@ -51,3 +51,13 @@ measurement; it neither attributes drops to this change nor qualifies Phase 3
 resource impact. Automatic scheduling, timing/carrier recovery, residual PM,
 GFSK/MSK/GMSK and lock/quality outputs remain implementation work, in addition
 to the remaining synthetic, desktop, capture and hardware qualification.
+
+## Coarse PSK acquisition continuation
+
+A deterministic 8,192-sample rectangular BPSK fixture with 64 Hz offset and
+0.37 rad initial phase checks acquired soft-sign bits up to polarity, overlap
+rejection and reacquisition after a gap. A 96 Hz QPSK fixture checks all 1,024 bits up to a quarter-turn ambiguity; a
+zero-input QPSK fixture remains acquiring without emitting symbols. Focused
+coarse and assisted tests passed. This is a narrow synthetic sanity check;
+off-bin frequency, noise, shaped pulses, tracking, timing
+recovery and real captures require further implementation and qualification.
