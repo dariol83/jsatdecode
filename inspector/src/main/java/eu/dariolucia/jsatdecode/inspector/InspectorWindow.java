@@ -627,6 +627,7 @@ final class InspectorWindow extends JFrame {
         var text = new StringBuilder();
         text.append(ModulationHypothesisSummary.format(value)).append('\n');
         text.append(WideSidebandSummary.format(value)).append('\n');
+        text.append(NoiseValiditySummary.format(value)).append('\n');
         text.append(rateHypothesisSummary.update(value)).append('\n');
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
         text.append("Rate search: ").append(value.rateSearch().minimumHz()).append("–")

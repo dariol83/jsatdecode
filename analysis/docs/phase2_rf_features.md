@@ -353,3 +353,44 @@ Inspector shows a same-window summary for both reference choices ahead of the
 existing detailed measurement list. The existing channel-spectrum plot provides
 the spectral view. A missing side or missing ratio is not zero power or a
 refutation; it can also mean insufficient passband, resolution or contrast.
+
+### Noise, SNR and possible interference checks
+
+The spectrum provider also assesses, independently of its conditional flat
+Gaussian noise/SNR calculation, whether this particular window offers obvious
+reasons for caution. At least 128 in-band FFT bins and a positive finite median
+are required. The in-band bins are split into eight equal sections; the spread
+between the second-highest and second-lowest section median is reported. A
+spread over 4 dB marks the flat reference and the conditional in-band SNR
+suspect. This comparison tolerates one anomalous section at either end of the
+ordered set; it can still be affected by desired signals, passband filtering,
+coloured noise and interference. It is not a statistical confidence interval.
+
+The provider counts local spectral maxima above 20 times the conditional noise
+density and reports the strongest two offsets and their relative peak density.
+Multiple lines flag a possible overlap for inspection and make the integrated
+SNR suspect because their contributions cannot be separated; a wanted carrier,
+modulation, leakage or other signals can also create them. A separate temporal
+check compares the largest 64-sample mean power with the median block power;
+a ratio over eight flags possible impulsive activity and marks the conditional
+SNR suspect. It can also indicate a desired burst, a fade, or gain variation.
+The checks describe the selected channel window and use relative units; they do
+not identify an interferer or calibrated ADC overload. Their output includes
+assessed/suspect flags; unavailable checks are not negative evidence. Inspector
+summarises the result alongside the pre-existing detailed numerical measurements.
+
+A separate low-contrast screen marks the conditional SNR suspect unless the
+integrated excess/noise ratio exceeds `max(0.10, 4/sqrt(in-band bins))`. This
+empirical guard does not establish a calibrated detection probability, and may
+also flag weak real signals.
+
+The earlier `noise.flat_gaussian.*` and `snr.if_flat_gaussian` observations
+remain available, including when marked suspect, for analyst comparison. The
+SNR denominator integrates the estimated noise across the requested in-band FFT
+bins; its numerator includes excess power from **all** signals in that band, not
+necessarily the selected transmitter. A noise-only window may produce a positive
+excess by chance. Section agreement and lack of an impulse do not verify a
+noise-dominated median, establish signal/noise separation, or rule out
+interference: in particular, a band-filling Gaussian signal can be statistically
+indistinguishable from stronger Gaussian noise. Real captures and target-hardware
+performance remain necessary to determine practical accuracy.

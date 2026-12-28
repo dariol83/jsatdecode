@@ -10,7 +10,7 @@ import java.util.List;
 
 /** Narrow spectral peaks and tentative symmetric relationships, relative to channel centre. */
 public final class SpectralFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.5", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.spectrum", "Carrier and sideband observations", "1.6", SPI_VERSION,
             512,8192,"A narrow spectral peak or symmetric pair does not establish a common transmitter or PM model"); }
     @Override public Analyser create() { return this::analyse; }
     private Result analyse(Input input) {
@@ -30,6 +30,7 @@ public final class SpectralFeatureFactory implements SignalFeatureFactory {
         if(peaks.size()>16)peaks.subList(16,peaks.size()).clear();
         var m=new ArrayList<Measurement>();
         m.addAll(FlatNoiseObservation.measure(psd,input.channel().bandwidthHz()));
+        m.addAll(NoiseValidityObservation.measure(psd,input.channel().bandwidthHz(),x,start,n));
         addBandEnergyShape(psd,input.channel().bandwidthHz(),m);
         addCentredPair(psd,peaks,spacing,m);
         m.addAll(WideSidebandObservation.measure(psd,input.channel().bandwidthHz(),peaks.isEmpty()?null:peaks.getFirst()));

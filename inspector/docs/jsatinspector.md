@@ -430,3 +430,12 @@ are current-window initial assessments for an analyst; broad or competing
 families can remain plausible until later demodulation or capture analysis.
 When combined modulation evidence is unavailable, the display can fall back
 to the basic modulation observations and labels that fallback.
+
+The selected-channel evidence panel includes a **Noise and interference**
+summary. The in-band excess/noise value is conditional on a flat Gaussian,
+noise-dominated reference; it is marked suspect for low contrast, multiple
+strong lines, section-level disagreement or a possible impulse/burst. Multiple strong spectral lines are an
+investigative indication, not proof of interference. Expand the measurement
+list for the numerical section spread, line offsets and temporal power ratio.
+A passed check does not establish a correct SNR or exclude overlap, particularly
+when a signal fills the analysis band.
