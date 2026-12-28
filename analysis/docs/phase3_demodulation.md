@@ -100,3 +100,29 @@ sample-rate ratios return `UNSUPPORTED` with no symbols. This is a fixed,
 one-time estimate, intended for approximately rectangular symbols; it does not
 track timing drift or establish timing lock. Constant signals, pulse shaping,
 noise and interference can produce misleading or ambiguous maxima.
+
+## Bounded streaming trial runner
+
+`DemodulationTrialRunner` is a reusable, single-channel worker for up to four
+independent provider trials. The caller creates trials from factories on its
+management thread and offers immutable channel blocks of at most 65,536
+samples through a two-block nonblocking queue. One daemon worker serially
+feeds the trials; a four-event queue holds results or isolated provider
+failures. Input and output queue rejections have separate counters. The caller
+must poll results and must preserve true source indices when blocks are lost.
+
+The runner rejects overlapping input per trial, resets a trial before a gap,
+generation, sample-rate, decimation, filter-delay or transient change, and
+verifies each returned provider ID, family and generation. A newer generation
+invalidates queued or in-flight results from older generations; an older
+generation offered later is rejected. Create a new runner when changing the
+channel identity. Cancellation removes queued results and requests provider
+closure on the worker. A provider exception disables that trial without
+stopping the others. The worker may still be occupied by an uncooperative
+provider: cancellation and close cannot forcibly stop arbitrary Java code, and
+there is no per-provider deadline yet.
+
+This runner is infrastructure, not yet connected to the Inspector's channel
+stream or automatic trial construction. Inspector still runs assisted snapshots;
+continuous UI updates, trial deadlines, acquired demodulators, lock reporting,
+and live-resource qualification remain open.

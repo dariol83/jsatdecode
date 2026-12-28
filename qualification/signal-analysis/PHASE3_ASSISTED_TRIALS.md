@@ -80,3 +80,16 @@ retained all 1,536 decisions across three contiguous 8,192-sample blocks up
 to the inherent polarity ambiguity. Focused refinement, timing, coarse and
 assisted tests passed. This does not test frequency drift, noisy or shaped
 signals, weak moments, wrong ambiguity branches, or live performance.
+
+## Streaming trial-runner continuation
+
+`DemodulationTrialRunnerTest` passed deterministic synthetic BPSK blocks through
+two independent trial instances, verified source indices across consecutive
+blocks, cancellation and reset on a new generation. A deliberately blocked
+provider exercised the bounded two-block input queue and its drop counter; a
+provider exception did not stop the other trial. Further fixtures checked gap
+reset, duplicate-block rejection, suppression of in-flight old-generation
+results, and rejection of an old generation. The assisted, coarse-carrier,
+timing and off-bin provider tests passed alongside these checks. This is a
+focused software regression, not live-stream integration, deadline enforcement,
+end-to-end recorder impact testing, or hardware qualification.
