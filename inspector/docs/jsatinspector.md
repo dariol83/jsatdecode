@@ -445,3 +445,10 @@ plus leading-modulation recurrence and data-quality cautions. The channel
 spectrum's peak and sideband-region labels show the feature sample index; the
 live spectrum frame can be newer. Dotted lines in correlation plots mark an
 observed candidate lag, even if it lies between the reduced display points.
+
+An open channel also offers **Assisted demodulation snapshot** for supported
+ServiceLoader providers. This runs a fresh bounded trial on recent retained IQ;
+you supply the family, symbol rate, frequency/phase, symbol timing and scaling.
+The resulting bits are tentative and may be exported with symbol and soft-metric
+metadata. This does not start a continuous decoder or establish lock. See
+`analysis/docs/phase3_demodulation.md` for supported profiles and limitations.

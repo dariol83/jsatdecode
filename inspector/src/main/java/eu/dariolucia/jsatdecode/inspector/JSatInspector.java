@@ -459,6 +459,43 @@ public final class JSatInspector {
         }
 
         @Override
+        public void runDemodulation(long id, String providerId, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) {
+            window.setChannelBusy(true,"Running assisted snapshot trial...");
+            submit(() -> {
+                try {
+                    var active=discovery;
+                    if(active==null || receiver==null)throw new IllegalStateException("Channel no longer exists");
+                    var status=active.channels().stream().filter(c->c.id()==id).findFirst().orElseThrow();
+                    var data=active.channelData(id);
+                    if(data.generation()!=status.generation())throw new IllegalStateException("Channel changed while collecting samples");
+                    eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory selected=null;
+                    for(var factory:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)) {
+                        var descriptor=factory.descriptor();
+                        if(descriptor.id().equals(providerId) && descriptor.spiVersion()==eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.SPI_VERSION) {
+                            if(selected!=null)throw new IllegalStateException("Duplicate demodulator provider ID");selected=factory;
+                        }
+                    }
+                    if(selected==null)throw new IllegalStateException("Demodulator provider unavailable");
+                    var output=AssistedSnapshotTrial.run(selected,configuration,data);
+                    onEdt(()->{window.setChannelBusy(false,"Assisted snapshot trial complete");window.displayDemodulation(id,configuration,output);});
+                } catch(Exception | java.util.ServiceConfigurationError e) {
+                    LOG.log(System.Logger.Level.WARNING,"Assisted demodulation failed",e);
+                    onEdt(()->window.setChannelBusy(false,"Assisted trial failed: "+e.getMessage()));
+                }
+            });
+        }
+
+        @Override
+        public void exportDemodulation(long id,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
+                                       eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output,Path path) {
+            window.setChannelBusy(true,"Exporting tentative symbols...");
+            submit(()-> {
+                try {DemodulationExport.write(path,id,cfg,output);onEdt(()->window.setChannelBusy(false,"Exported "+path));}
+                catch(Exception e){LOG.log(System.Logger.Level.WARNING,"Demodulation export failed",e);onEdt(()->window.setChannelBusy(false,"Export failed: "+e.getMessage()));}
+            });
+        }
+
+        @Override
         public void exportFeatures(long id, Path path) {
             window.setChannelBusy(true, "Exporting RF evidence...");
             submit(() -> {

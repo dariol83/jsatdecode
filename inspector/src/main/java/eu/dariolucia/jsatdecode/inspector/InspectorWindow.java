@@ -51,6 +51,9 @@ final class InspectorWindow extends JFrame {
         default void reconfigureChannel(long id, double offsetHz, double bandwidthHz, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) { reconfigureChannel(id,offsetHz,bandwidthHz,search); }
         default void exportChannel(long id, Path path) { }
         default void exportFeatures(long id, Path path) { }
+        default void runDemodulation(long id, String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) { }
+        default void exportDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,
+                                        eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output, Path path) { }
         void close(InspectorSettings settings);
     }
 
@@ -93,6 +96,7 @@ final class InspectorWindow extends JFrame {
     private final JButton retuneChannel = new JButton("Change channel...");
     private final JButton exportChannel = new JButton("Export selected channel...");
     private final JButton exportFeatures = new JButton("Export RF evidence...");
+    private final JButton assistedDemodulation = new JButton("Assisted demodulation snapshot...");
     private final JLabel channelTitle = new JLabel("No channels");
     private final JLabel channelOffset = new JLabel(" ");
     private final JLabel channelPassband = new JLabel(" ");
@@ -294,6 +298,7 @@ final class InspectorWindow extends JFrame {
             if (activeChannelId >= 0) actions.resetChannel(activeChannelId);
         });
         retuneChannel.addActionListener(event -> requestChannelChange());
+        assistedDemodulation.addActionListener(event -> requestAssistedDemodulation());
         exportChannel.addActionListener(event -> {
             if (activeChannelId < 0) { inputError(new IllegalArgumentException("No channel is open")); return; }
             JFileChooser chooser = new JFileChooser();
@@ -808,6 +813,7 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 21, new JScrollPane(transitionRateCorrelation));
         fullRow(panel, 22, new JScrollPane(conjugateCyclicEvidence));
         fullRow(panel, 23, exportFeatures);
+        fullRow(panel, 24, assistedDemodulation);
         return panel;
     }
 
@@ -871,6 +877,62 @@ final class InspectorWindow extends JFrame {
             lastValidSettings = lastValidSettings.withScannerSettings(updated);
             actions.changeDiscoverySettings(updated);
         } catch (IllegalArgumentException e) { inputError(e); }
+    }
+
+    private record TrialChoice(String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Family family) {
+        @Override public String toString(){return family+" — "+provider;}
+    }
+    private void requestAssistedDemodulation() {
+        if(activeChannel==null)return;
+        try {
+            var choices=new java.util.ArrayList<TrialChoice>();var ids=new java.util.HashSet<String>();
+            for(var factory:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)) {
+                var d=factory.descriptor();
+                if(d.spiVersion()!=eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.SPI_VERSION || !ids.add(d.id()))continue;
+                for(var family:d.families())if(choices.size()<64)choices.add(new TrialChoice(d.id(),family));
+            }
+            if(choices.isEmpty())throw new IllegalStateException("No compatible demodulator service is available");
+            var family=new JComboBox<>(choices.toArray(TrialChoice[]::new));
+            double sampleRate=activeChannel.sampleRate();
+            var rate=new JTextField(Double.toString(sampleRate/16));var frequency=new JTextField("0");var phase=new JTextField("0");
+            var timing=new JTextField("8");var amplitude=new JTextField("1");var threshold=new JTextField("0.5");
+            var editor=new JPanel(new GridLayout(0,2,4,4));
+            scannerField(editor,"Provider and family",family);scannerField(editor,"Symbol rate (symbols/s)",rate);
+            scannerField(editor,"Carrier offset (Hz)",frequency);scannerField(editor,"Initial phase (radians)",phase);
+            scannerField(editor,"Symbol timing offset (samples)",timing);scannerField(editor,"Amplitude scale (16-QAM step)",amplitude);
+            scannerField(editor,"OOK threshold (normalised)",threshold);
+            int selected=JOptionPane.showConfirmDialog(this,editor,"Assisted snapshot trial — input "+sampleRate+" samples/s",JOptionPane.OK_CANCEL_OPTION);
+            if(selected!=JOptionPane.OK_OPTION)return;
+            var choice=(TrialChoice)family.getSelectedItem();
+            var cfg=new eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration(choice.family(),sampleRate,
+                    Double.parseDouble(rate.getText().trim()),Double.parseDouble(frequency.getText().trim()),Double.parseDouble(phase.getText().trim()),
+                    Double.parseDouble(timing.getText().trim()),Double.parseDouble(amplitude.getText().trim()),Double.parseDouble(threshold.getText().trim()));
+            actions.runDemodulation(activeChannelId,choice.provider(),cfg);
+        } catch(java.util.ServiceConfigurationError | RuntimeException e) { inputError(new IllegalArgumentException(e.getMessage(),e)); }
+    }
+    void displayDemodulation(long channelId,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration cfg,
+                             eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output) {
+        requireEdt();if(activeChannel==null || activeChannelId!=channelId || activeChannel.generation()!=output.generation())return;
+        var text=new StringBuilder("Assisted snapshot trial; no timing or carrier lock is established.\n")
+                .append(output.explanation()).append("\nFamily: ").append(cfg.family()).append(" | symbol rate: ").append(cfg.symbolRate())
+                .append(" symbols/s | symbols: ").append(output.symbols().size()).append("\nPositive uncalibrated soft metric favours bit 0; see provider mapping.\n");
+        if(!output.symbols().isEmpty())text.append("First source emission index: ").append(output.symbols().getFirst().inputSampleIndex())
+                .append("; channel filter delay: ").append(output.filterDelayInputSamples()).append(" input samples; decimation: ")
+                .append(output.inputSamplesPerChannelSample()).append(".\n");
+        text.append("\nCandidate hard bits (derived from soft signs):\n");
+        for(var symbol:output.symbols())for(double soft:symbol.softMetrics())text.append(soft>=0?'0':'1');
+        var area=new JTextArea(text.toString(),18,70);area.setEditable(false);area.setLineWrap(true);area.setWrapStyleWord(true);area.setCaretPosition(0);
+        var resultPanel=new JPanel(new BorderLayout());resultPanel.add(new TrialConstellationPanel(output),BorderLayout.NORTH);resultPanel.add(new JScrollPane(area),BorderLayout.CENTER);
+        int selected=JOptionPane.showOptionDialog(this,resultPanel,"Assisted demodulation — "+output.status(),JOptionPane.DEFAULT_OPTION,
+                JOptionPane.INFORMATION_MESSAGE,null,new Object[]{"Close","Export symbols and soft bits..."},"Close");
+        if(selected==1) {
+            var chooser=new JFileChooser();chooser.setDialogTitle("Export tentative demodulation as JSON");
+            if(chooser.showSaveDialog(this)==JFileChooser.APPROVE_OPTION) {
+                Path file=chooser.getSelectedFile().toPath().toAbsolutePath().normalize();
+                if(!file.getFileName().toString().toLowerCase(java.util.Locale.ROOT).endsWith(".json"))file=file.resolveSibling(file.getFileName()+".json");
+                actions.exportDemodulation(channelId,cfg,output,file);
+            }
+        }
     }
 
     private static void scannerField(JPanel panel, String text, JComponent field) {
@@ -1036,6 +1098,7 @@ final class InspectorWindow extends JFrame {
         closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        assistedDemodulation.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportFeatures.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive && displayedFeatures != null);
         retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         boolean folderEnabled = !storing && !recordingBusy && !closing && !testing;

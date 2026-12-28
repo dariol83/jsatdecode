@@ -1,0 +1,70 @@
+# Phase 3 demodulation — assisted snapshot and streaming foundation
+
+This is the first Phase 3 implementation, not the complete automatic trial
+framework. A ServiceLoader `SignalDemodulatorFactory` contract describes
+provider identity and supported families. Independent trial objects accept
+bounded blocks of up to 65,536 complex samples, retain their own state, return
+immutable, bounded symbol lists and release resources on close. The standard
+provider is registered on both the classpath and Java module path.
+
+## Assisted fixed-parameter provider
+
+`jsatdecode.demod.assisted_strobe` supports BPSK, QPSK, OQPSK (Q delayed by
+half a symbol), OOK, binary FSK and square 16-QAM. These are exploratory,
+fixed-parameter trials; they **do not** perform carrier or timing acquisition,
+matched filtering, equalisation or lock assessment. They must not be used to
+claim a valid bitstream or frame lock. MSK/GMSK, 4-FSK, 8PSK and residual-carrier
+PM/subcarrier recovery are not implemented by this provider; requesting them
+throws `UnsupportedOperationException`. Other providers can advertise their own
+families and mapping.
+
+All frequencies are Hz, timing offset is in channel samples from the first
+valid sample of the trial, and phase is radians at that sample. The user supplies
+symbol rate, carrier offset, carrier phase, timing, amplitude scaling and OOK
+threshold. Carrier rotation is phase-continuous within a contiguous trial;
+linear interpolation obtains symbol strobes. The initial strobe at exactly
+zero is skipped because interpolation requires a previous sample. OQPSK samples
+I at the configured strobe and Q half a symbol later; the reported position is
+that of I. FSK uses the local adjacent-sample phase increment and is not an
+integrating, matched or optimal FSK detector. The scale for 16-QAM is one
+constellation step, giving normalised levels ±1 and ±3; its decision order is
+I sign, I inner/outer, Q sign, Q inner/outer, with positive and inner as zero.
+BPSK uses I; QPSK/OQPSK use I then Q; OOK is zero for off; negative frequency
+is zero for binary FSK. Per-symbol decision metrics are **uncalibrated** signed
+values, positive favours bit 0; a zero metric is tied and the hard display
+chooses zero. A symbol can carry one to eight ordered soft metrics so external
+higher-order demodulators are not constrained to the initial profiles. They are not LLRs.
+
+Each symbol carries a long input-sample index and fractional input-sample offset
+for the channel output emission, so large indexes do not lose integer
+precision. The result also reports channel decimation and FIR delay in input
+samples; subtract that delay for the nominal filter-centre input position.
+OQPSK's Q strobe is half a symbol after the reported I position. No timestamp or
+valid/locked interval is inferred. A generation change, missing block, channel
+rate/decimation or filter-delay change, initial transient, explicit reset or
+invalid IQ resets internal state; overlapping blocks are rejected without
+advancing it. Callers must dedicate a trial to one channel and forward only its
+ordered samples. A source-rate mismatch returns `UNSUPPORTED` rather than
+silently changing the configuration. The result is `ACQUIRING`, `TENTATIVE`,
+`OVERLAP`, `UNSUPPORTED` or `INVALID`; none means confirmed lock or decode.
+
+Inspector offers **Assisted demodulation snapshot** on an open channel. It asks
+for the provider/family and all assisted parameters, then runs a fresh trial
+on at most the last 65,536 retained channel samples on the management worker.
+It is not a continuous receiver and does not change acquisition or recording.
+The result plots a bounded subsample of the actual tentative symbol I/Q, shows
+candidate bits and can export a non-overwriting JSON document
+with the provider explanation/mapping, parameters, sample positions,
+normalised symbol coordinates, raw soft metrics, hard signs and counts. A
+snapshot can start at any point in a symbol and the user-provided timing/phase
+must correspond to its first valid sample.
+
+## Remaining Phase 3 implementation
+
+Automatic candidate construction, budgeted trial scheduling, continuous
+channel-stream subscription and cancellation, retry/pruning, carrier and timing
+recovery, filtering/AGC, independent lock quality and stage plots are not yet
+implemented. Residual-carrier telemetry, applicable GFSK/MSK/GMSK and other
+mandatory waveform profiles need their own validated providers. Assisted
+fixed-strobe tests do not satisfy the automatic or recovery quality gates.
+Capture/hardware and controlled performance qualification remain open.
