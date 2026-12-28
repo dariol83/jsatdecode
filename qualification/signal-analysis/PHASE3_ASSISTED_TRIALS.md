@@ -70,3 +70,13 @@ and recovered 512 symbols up to BPSK polarity. A non-integer 8192/500
 samples-per-symbol fixture returned `UNSUPPORTED`. The focused timing, coarse
 PSK and assisted-provider test suites passed; broader QPSK, pulse-shaped,
 noise, fractional-rate, drift, desktop and real-capture qualification remains.
+
+## Off-bin PSK carrier refinement
+
+The carrier estimator now refines the power-spectrum bin using the phase
+change between two non-overlapping halves of the acquisition window. In the
+synthetic noiseless rectangular BPSK check, offsets +64.21 Hz and −71.22 Hz
+retained all 1,536 decisions across three contiguous 8,192-sample blocks up
+to the inherent polarity ambiguity. Focused refinement, timing, coarse and
+assisted tests passed. This does not test frequency drift, noisy or shaped
+signals, weak moments, wrong ambiguity branches, or live performance.

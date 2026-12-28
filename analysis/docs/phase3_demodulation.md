@@ -75,12 +75,14 @@ The ServiceLoader provider `jsatdecode.demod.coarse_psk` supports BPSK and
 QPSK. On an initial block of at least 1,024 valid samples it takes the largest
 power-of-two prefix up to 8,192 samples, finds the dominant FFT line after
 raising IQ to the second or fourth power, and selects the frequency branch
-nearest the supplied carrier-offset prior. It then estimates phase from the
+nearest the supplied carrier-offset prior. It refines the FFT-bin frequency
+from the phase difference between two non-overlapping power moments, provided
+the correction stays within half a transformed-frequency bin. It then estimates phase from the
 corresponding power moment and runs the fixed-strobe provider with the supplied
 symbol rate and timing. A line must contain at least 2% of transformed power;
 otherwise no symbols are returned. This is a heuristic, not a noise-calibrated
 lock detector. M-fold frequency and phase ambiguity, FFT resolution, shaped
-signals, noise and interference may make the result wrong. Carrier and timing
+signals, noise, interference and unequal moments across the two halves may bias the refinement or make the result wrong. Carrier and timing
 are not tracked after acquisition; changes, gaps, resets and invalid samples
 cause a fresh acquisition. Blocks shorter than 1,024 samples do not acquire and
 are not buffered. In Inspector select the coarse provider explicitly; the

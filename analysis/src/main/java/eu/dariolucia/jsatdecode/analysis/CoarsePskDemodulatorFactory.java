@@ -11,7 +11,7 @@ public final class CoarsePskDemodulatorFactory implements SignalDemodulatorFacto
     private final boolean autoTiming;
     public CoarsePskDemodulatorFactory(){this(false);}
     CoarsePskDemodulatorFactory(boolean autoTiming){this.autoTiming=autoTiming;}
-    @Override public Descriptor descriptor(){return new Descriptor(ID,"0.1",SPI_VERSION,List.of(Family.BPSK,Family.QPSK),
+    @Override public Descriptor descriptor(){return new Descriptor(ID,"0.2",SPI_VERSION,List.of(Family.BPSK,Family.QPSK),
             "Coarse Mth-power carrier acquisition; assisted symbol rate and timing; phase ambiguity; no tracking or lock claim");}
     @Override public Trial create(Configuration c){if(c.family()!=Family.BPSK && c.family()!=Family.QPSK)throw new UnsupportedOperationException("Only BPSK/QPSK");return new Worker(c,autoTiming);}
     private static final class Worker implements Trial {
@@ -39,6 +39,21 @@ public final class CoarsePskDemodulatorFactory implements SignalDemodulatorFacto
                 int signed=peak>=n/2?peak-n:peak;double spacing=d.sampleRate()/n,branch=d.sampleRate()/order;
                 double f=signed*spacing/order;f+=Math.rint((config.carrierOffsetHz()-f)/branch)*branch;
                 if(Math.abs(f)>=d.sampleRate()/2)return result(d,"ACQUIRING","Carrier branch outside Nyquist",reset,List.of());
+                // Refine the FFT-bin estimate from the relative phase of two
+                // non-overlapping power moments. The residual is limited to
+                // the coarse bin; this does not remove M-fold alias ambiguity.
+                double r1=0,i1=0,r2=0,i2=0;
+                for(int i=0;i<n;i++) {
+                    double a=d.i(start+i),b=d.q(start+i),angle=-2*Math.PI*f*i/d.sampleRate(),co=Math.cos(angle),sn=Math.sin(angle);
+                    double x=a*co-b*sn,y=a*sn+b*co,u=x,v=y;
+                    for(int k=1;k<order;k++){double t=u*x-v*y;v=u*y+v*x;u=t;}
+                    if(i<n/2){r1+=u;i1+=v;}else{r2+=u;i2+=v;}
+                }
+                if(Math.hypot(r1,i1)>0 && Math.hypot(r2,i2)>0) {
+                    double residual=Math.atan2(i2*r1-r2*i1,r2*r1+i2*i1)*d.sampleRate()/(2*Math.PI*order*(n/2));
+                    if(Double.isFinite(residual) && Math.abs(residual)<=spacing/(2*order))f+=residual;
+                }
+                if(Math.abs(f)>=d.sampleRate()/2)return result(d,"ACQUIRING","Refined carrier outside Nyquist",reset,List.of());
                 double rr=0,ii=0;for(int i=0;i<n;i++){double a=d.i(start+i),b=d.q(start+i),angle=-2*Math.PI*f*i/d.sampleRate(),co=Math.cos(angle),si=Math.sin(angle);double x=a*co-b*si,y=a*si+b*co,u=x,v=y;
                     for(int k=1;k<order;k++){double t=u*x-v*y;v=u*y+v*x;u=t;}rr+=u;ii+=v;}
                 double phase=Math.atan2(ii,rr)/order;
