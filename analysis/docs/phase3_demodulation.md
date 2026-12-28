@@ -1,7 +1,7 @@
 # Phase 3 demodulation — assisted snapshot and streaming foundation
 
-This is the first Phase 3 implementation, not the complete automatic trial
-framework. A ServiceLoader `SignalDemodulatorFactory` contract describes
+The initial Phase 3 implementation described below is extended in the later
+continuation sections; Phase 3 is not yet complete. A ServiceLoader `SignalDemodulatorFactory` contract describes
 provider identity and supported families. Independent trial objects accept
 bounded blocks of up to 65,536 complex samples, retain their own state, return
 immutable, bounded symbol lists and release resources on close. The standard
@@ -10,10 +10,10 @@ provider is registered on both the classpath and Java module path.
 ## Assisted fixed-parameter provider
 
 `jsatdecode.demod.assisted_strobe` supports BPSK, QPSK, OQPSK (Q delayed by
-half a symbol), 8-PSK, OOK, binary FSK, full-response MSK and square 16-QAM. These are exploratory,
+half a symbol), 8-PSK, OOK, binary FSK, fixed-profile 4-FSK, full-response MSK and square 16-QAM. These are exploratory,
 fixed-parameter trials; they **do not** perform carrier or timing acquisition,
 matched filtering, equalisation or lock assessment. They must not be used to
-claim a valid bitstream or frame lock. GMSK, 4-FSK and residual-carrier PM/subcarrier recovery are not implemented by this provider; requesting them
+claim a valid bitstream or frame lock. GMSK and residual-carrier PM/subcarrier recovery are not implemented by this provider; requesting them
 throws `UnsupportedOperationException`. Other providers can advertise their own
 families and mapping.
 
@@ -125,9 +125,8 @@ the call, never concurrently with it. Other trials can continue. To bound
 uncooperative threads, adding a new trial is refused while a timed-out or
 closing provider has not terminated. Java cannot forcibly stop such code.
 
-This runner is infrastructure, not yet connected to the Inspector's channel
-stream or automatic trial construction. Inspector still runs assisted snapshots;
-continuous UI updates, trial deadlines, acquired demodulators, lock reporting,
+This runner initially provided standalone infrastructure. The later continuation
+section describes the Inspector connection. Lock reporting, continuous plots
 and live-resource qualification remain open.
 
 ## Trial planning, carrier tracking and 8-PSK continuation
@@ -166,8 +165,8 @@ Provider failures and invalid/unsupported outputs remove a trial; a later
 snapshot may retry the same plan at most twice per epoch. Memory is limited to
 64 distinct attempted plans per epoch. There is no quality-based pruning or
 automatic refinement yet. Construction failures are exposed on the controller;
-failed output events may be lost when the bounded output queue is full. The
-controller is not yet connected to Inspector's live channel stream or UI.
+failed output events may be lost when the bounded output queue is full. The later continuation section describes Inspector integration through rolling
+channel history.
 Planner candidates are ordered across modulation families for each rate, and
 can use another advertised provider when a built-in preference is unavailable.
 The planner still requires feature names and rate candidates it understands.
@@ -198,3 +197,67 @@ could not resolve Maven Central dependencies, so the complete Maven reactor and
 JUnit suite have not been run here. Hardware/capture and all P3 quality gates
 remain open, including recovery, lock metrics, live UI integration and broader
 reference fixtures.
+
+## Live Inspector trials, Gardner timing and 4-FSK continuation
+
+Inspector now offers **Start automatic trials** and **Stop automatic trials**
+for the selected channel. The optional `AutomaticTrialFactory` service keeps
+Inspector independent of the analysis implementation; the standard analysis
+module registers the service for classpath and module-path discovery. The
+management worker polls the selected channel's rolling history and the latest
+matching RF evidence at its normal 250 ms monitoring cadence. It strips already
+consumed samples, keeps source indices and FIR provenance, limits each handoff to
+65,536 samples, counts history samples missed between polls, and preserves gaps
+when history or the bounded runner queue drops data. The runner resets trials
+at such gaps. Starting, stopping, channel removal and scanner shutdown release
+the session. Results are shown as bounded text with tentative status and drop
+counts; it does not yet provide continuous plots, export or a dedicated
+lossless channel-stream subscription. Fast channels can routinely exceed the
+retained/pollable history or processing budget; check the counters. RF evidence
+is available for the channel currently monitored in Inspector; selecting another
+channel can leave the trial waiting for matching evidence. Never infer a frame
+or protocol lock from these outputs.
+
+The controller prunes a trial only after 4,096 emitted symbols with mean
+normalised I/Q energy below 1e-12. This intentionally narrow criterion is an
+inconclusive insufficient-energy/fade indication, not a decoded-signal verdict.
+The existing two-attempt per-plan budget still applies on fresh evidence. No
+ranking, relative-EVM pruning, minimum dwell by elapsed time, burst-aware lock
+assessment or validated noise/interferer rejection is implemented. Pruning
+observes emitted results, so dropped result events can delay it.
+
+`jsatdecode.demod.gardner_psk` supports BPSK/QPSK with assisted carrier,
+initial timing and rate, 4–64 channel samples/symbol and linear interpolation.
+It uses a normalised early/mid/late Gardner detector, a fixed proportional
+coefficient 0.04 samples and integral coefficient 0.0001 samples per symbol,
+with the period clamped to ±2% of its configured value. It preserves state
+across blocks, resets after discontinuities, and reports tentative symbols and
+fractional source positions. It does not acquire or track carrier, apply a
+matched filter, estimate independent lock, or account for all pulse shapes.
+The automatic planner prefers it for noninteger PSK samples/symbol where
+available; integer ratios continue to prefer the existing coarse timing-grid
+provider. A deterministic rectangular BPSK fixture with actual period 8.008
+versus nominal 8 samples/symbol ran for 180,000 samples: after the first
+16,000 samples, more than 20,000 symbols were scored, with no cycle slips,
+fewer than 100 bit errors and mean timing error under 0.2 symbol. A QPSK test
+checks exact block-partition invariance and reset after a gap. These are narrow
+synthetic tests, not evidence of general convergence or qualification.
+
+The assisted provider additionally accepts full-response 4-FSK with fixed
+levels −3, −1, +1, +3 times Rs/4, using the adjacent-sample discriminator,
+known CFO and timing, and Gray mapping 00, 01, 11, 10. Decision metrics are
+uncalibrated and shaped, different-deviation or fading signals are not
+qualified. A noiseless continuous-phase synthetic fixture scored 16,384
+symbols over four blocks with zero symbol errors.
+
+Verification: JDK 25 compiled the complete API, core, analysis and Inspector
+modules on the module path. Focused synthetic methods were exercised with a
+small local assertion harness, including existing PSK tracking/deadline cases,
+MSK and 4-FSK, low-energy pruning, timing drift/partitioning, rolling-history
+overlap/gap handling and the live evidence-to-tentative-symbol path. Maven
+reactor/JUnit execution was attempted but could not resolve Maven Central in
+this environment. UI interaction, real captures, sustained load, broad
+noise/fading/clock-offset cases and the remaining Phase 3 quality gates still
+require qualification. In particular this work does not implement residual
+carrier PM/subcarrier recovery, GMSK, carrier recovery for the Gardner provider,
+or a general quality-ranked trial scheduler.

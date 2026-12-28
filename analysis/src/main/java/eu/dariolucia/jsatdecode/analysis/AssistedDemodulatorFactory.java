@@ -8,7 +8,7 @@ import java.util.List;
 /** Initial fixed-parameter, symbol-strobe trials. All outputs remain tentative. */
 public final class AssistedDemodulatorFactory implements SignalDemodulatorFactory {
     private static final String ID="jsatdecode.demod.assisted_strobe";
-    private static final List<Family> SUPPORTED=List.of(Family.BPSK,Family.QPSK,Family.OQPSK,Family.PSK8,Family.OOK,Family.FSK2,Family.MSK,Family.QAM16);
+    private static final List<Family> SUPPORTED=List.of(Family.BPSK,Family.QPSK,Family.OQPSK,Family.PSK8,Family.OOK,Family.FSK2,Family.FSK4,Family.MSK,Family.QAM16);
     @Override public Descriptor descriptor(){return new Descriptor(ID,"0.2",SPI_VERSION,SUPPORTED,
             "Assisted fixed CFO, phase and timing; no carrier/timing tracking, filtering, lock validation or calibrated LLR");}
     @Override public Trial create(Configuration c) {
@@ -35,6 +35,7 @@ public final class AssistedDemodulatorFactory implements SignalDemodulatorFactor
                 case PSK8 -> "Gray-coded phase index MSB first, zero phase is 000";
                 case QAM16 -> "I sign, I inner/outer, Q sign, Q inner/outer; positive and inner are 0";
                 case OOK -> "off is 0, on is 1";
+                case FSK4 -> "4-FSK h=0.5: levels -3,-1,+1,+3 times Rs/4 map 00,01,11,10; fixed CFO/timing";
                 case FSK2, MSK -> "negative discriminator frequency is 0, positive is 1; MSK assumes rectangular full-response continuous phase and no ISI";
                 default -> "unsupported mapping";
             };
@@ -82,6 +83,8 @@ public final class AssistedDemodulatorFactory implements SignalDemodulatorFactor
                             case QAM16 -> {soft0=si;soft1=2-Math.abs(si);soft2=sq;soft3=2-Math.abs(sq);}
                                 case OOK -> soft0=c.ookThreshold()-Math.hypot(si,sq);
                                 case FSK2, MSK -> soft0=-(previousFrequency+(frequency-previousFrequency)*fraction);
+                                case FSK4 -> { double f=previousFrequency+(frequency-previousFrequency)*fraction;
+                                    soft0=-f; soft1=Math.abs(f)-Math.PI*c.symbolRate()/c.sampleRate(); }
                                 default -> throw new IllegalStateException("Unsupported family");
                             }
                             symbols.add(new Symbol(position,sourceFraction,si,sq,soft0,soft1,soft2,soft3));nextSymbol+=period;

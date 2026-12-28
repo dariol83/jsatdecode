@@ -9,6 +9,7 @@ module eu.dariolucia.jsatdecode.inspector {
     uses eu.dariolucia.jsatdecode.api.source.SampleSourceFactory;
     uses eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory;
     uses eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory;
+    uses eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory;
     provides eu.dariolucia.jsatdecode.api.application.ApplicationLauncher
             with eu.dariolucia.jsatdecode.inspector.InspectorLauncher;
 }

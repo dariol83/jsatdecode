@@ -51,6 +51,8 @@ final class InspectorWindow extends JFrame {
         default void reconfigureChannel(long id, double offsetHz, double bandwidthHz, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch search, eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget budget) { reconfigureChannel(id,offsetHz,bandwidthHz,search); }
         default void exportChannel(long id, Path path) { }
         default void exportFeatures(long id, Path path) { }
+        default void startAutomaticDemodulation(long id) { }
+        default void stopAutomaticDemodulation() { }
         default void runDemodulation(long id, String provider, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) { }
         default void exportDemodulation(long id, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,
                                         eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Output output, Path path) { }
@@ -96,6 +98,9 @@ final class InspectorWindow extends JFrame {
     private final JButton retuneChannel = new JButton("Change channel...");
     private final JButton exportChannel = new JButton("Export selected channel...");
     private final JButton exportFeatures = new JButton("Export RF evidence...");
+    private final JButton startAutoTrials = new JButton("Start automatic trials");
+    private final JButton stopAutoTrials = new JButton("Stop automatic trials");
+    private final JLabel autoTrialsStatus = new JLabel("Automatic trials off");
     private final JButton assistedDemodulation = new JButton("Assisted demodulation snapshot...");
     private final JLabel channelTitle = new JLabel("No channels");
     private final JLabel channelOffset = new JLabel(" ");
@@ -299,6 +304,8 @@ final class InspectorWindow extends JFrame {
         });
         retuneChannel.addActionListener(event -> requestChannelChange());
         assistedDemodulation.addActionListener(event -> requestAssistedDemodulation());
+        startAutoTrials.addActionListener(event -> actions.startAutomaticDemodulation(activeChannelId));
+        stopAutoTrials.addActionListener(event -> actions.stopAutomaticDemodulation());
         exportChannel.addActionListener(event -> {
             if (activeChannelId < 0) { inputError(new IllegalArgumentException("No channel is open")); return; }
             JFileChooser chooser = new JFileChooser();
@@ -615,6 +622,8 @@ final class InspectorWindow extends JFrame {
         requestedProviderBudget=value;
     }
 
+    void displayAutomaticTrials(String text) { requireEdt(); autoTrialsStatus.setText("<html>"+text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br>")+"</html>"); }
+
     void displayFeatures(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.Snapshot value) {
         requireEdt();
         if (value != null && (activeChannel == null || value.channelId() != activeChannel.id()
@@ -814,6 +823,9 @@ final class InspectorWindow extends JFrame {
         fullRow(panel, 22, new JScrollPane(conjugateCyclicEvidence));
         fullRow(panel, 23, exportFeatures);
         fullRow(panel, 24, assistedDemodulation);
+        fullRow(panel, 25, startAutoTrials);
+        fullRow(panel, 26, stopAutoTrials);
+        fullRow(panel, 27, autoTrialsStatus);
         return panel;
     }
 
@@ -1098,6 +1110,8 @@ final class InspectorWindow extends JFrame {
         closeChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         resetChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        startAutoTrials.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
+        stopAutoTrials.setEnabled(connected && !closing);
         assistedDemodulation.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);
         exportFeatures.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive && displayedFeatures != null);
         retuneChannel.setEnabled(connected && !connectionBusy && !sourceUpdating && !channelBusy && !closing && !testing && channelActive);

@@ -82,6 +82,7 @@ public final class JSatInspector {
         private eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State reportedBufferState;
         private SpectrumFrame displayed;
         private long lastDiscoveryDisplay;
+        private volatile LiveAutomaticTrials liveTrials;
 
         Session(InspectorPreferences preferences, InspectorSettings settings) {
             this.preferences = preferences;
@@ -458,6 +459,28 @@ public final class JSatInspector {
             });
         }
 
+        @Override public void startAutomaticDemodulation(long id) {
+            submit(() -> {
+                stopAutomaticTrialsInternal();
+                try {
+                    var scanner=discovery;
+                    if(scanner==null || scanner.channels().stream().noneMatch(c->c.id()==id))throw new IllegalStateException("Channel no longer exists");
+                    var factories=java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.class).iterator();
+                    if(!factories.hasNext())throw new IllegalStateException("Automatic trial service unavailable");
+                    var factory=factories.next();
+                    var providers=new ArrayList<eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory>();
+                    for(var provider:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)){if(providers.size()==64)break;providers.add(provider);}
+                    liveTrials=new LiveAutomaticTrials(id,factory.create(id,List.copyOf(providers)));
+                    onEdt(()->window.displayAutomaticTrials("Automatic trials started for channel "+id+"; waiting for evidence"));
+                } catch(Exception | java.util.ServiceConfigurationError e){
+                    LOG.log(System.Logger.Level.WARNING,"Automatic trials failed to start",e);
+                    onEdt(()->window.displayAutomaticTrials("Automatic trials unavailable: "+e.getMessage()));
+                }
+            });
+        }
+        @Override public void stopAutomaticDemodulation(){submit(()->{stopAutomaticTrialsInternal();onEdt(()->window.displayAutomaticTrials("Automatic trials off"));});}
+        private void stopAutomaticTrialsInternal(){var old=liveTrials;liveTrials=null;if(old!=null)old.close();}
+
         @Override
         public void runDemodulation(long id, String providerId, eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration) {
             window.setChannelBusy(true,"Running assisted snapshot trial...");
@@ -744,6 +767,16 @@ public final class JSatInspector {
                         window.displayChannels(List.of());
                     });
                 }
+                if(liveTrials!=null && scanner!=null){
+                    try {
+                        var live=liveTrials;
+                        if(scanner.channels().stream().noneMatch(c->c.id()==live.channelId())){stopAutomaticTrialsInternal();onEdt(()->window.displayAutomaticTrials("Automatic trials stopped: channel closed"));}
+                        else {
+                            String text=live.advance(scanner.channelData(live.channelId()),scanner.latestFeatures());
+                            onEdt(()->{if(liveTrials==live)window.displayAutomaticTrials(text);});
+                        }
+                    } catch(Exception e){stopAutomaticTrialsInternal();LOG.log(System.Logger.Level.WARNING,"Automatic trials stopped",e);onEdt(()->window.displayAutomaticTrials("Automatic trials stopped: "+e.getMessage()));}
+                }
                 Throwable recordingFailure = receiver.recordingFailure();
                 if (recordingFailure != null && recordingFailure != reportedRecordingFailure) {
                     reportedRecordingFailure = recordingFailure;
@@ -771,6 +804,8 @@ public final class JSatInspector {
         }
 
         private void stopDiscoveryInternal() {
+            stopAutomaticTrialsInternal();
+            onEdt(()->window.displayAutomaticTrials("Automatic trials off"));
             SignalScannerFactory.Session old = discovery;
             discovery = null;
             scannerRunning = false;

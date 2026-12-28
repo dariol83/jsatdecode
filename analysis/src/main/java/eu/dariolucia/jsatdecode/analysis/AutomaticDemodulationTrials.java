@@ -20,6 +20,8 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
     private final Map<String, SignalDemodulatorFactory> byId = new LinkedHashMap<>();
     private final Map<DemodulationTrialPlanner.Plan, Integer> attempts = new HashMap<>();
     private final Map<Long, Trial> active = new LinkedHashMap<>();
+    private static final class Quality { long count; double energy; }
+    private final Map<Long, Quality> quality = new HashMap<>();
     private final DemodulationTrialRunner runner;
     private long generation = -1, lastSnapshot = -1, revision = -1;
     private double sampleRate;
@@ -51,10 +53,10 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
             throw new IllegalArgumentException("Stale or repeated feature snapshot");
         if (snapshot.generation() != generation || snapshot.configurationRevision() != revision || snapshot.sampleRate() != sampleRate) {
             for (long id : List.copyOf(active.keySet())) runner.cancel(id);
-            active.clear(); runner.invalidate(); attempts.clear(); generation = snapshot.generation(); revision = snapshot.configurationRevision(); sampleRate = snapshot.sampleRate();
+            active.clear(); quality.clear(); runner.invalidate(); attempts.clear(); generation = snapshot.generation(); revision = snapshot.configurationRevision(); sampleRate = snapshot.sampleRate();
         }
         lastSnapshot = snapshot.firstInputIndex();
-        for (long id : List.copyOf(active.keySet())) if (!runner.isActive(id)) { active.remove(id); runner.cancel(id); }
+        for (long id : List.copyOf(active.keySet())) if (!runner.isActive(id)) { active.remove(id); quality.remove(id); runner.cancel(id); }
         var failures = new ArrayList<ConstructionFailure>();
         for (var plan : DemodulationTrialPlanner.plan(snapshot, providers)) {
             if (active.size() == 4) break;
@@ -66,6 +68,7 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
             try {
                 long id = runner.add(byId.get(plan.providerId()), plan.configuration());
                 active.put(id, new Trial(id, plan));
+                quality.put(id, new Quality());
             } catch (RuntimeException ex) {
                 // A failed construction is not evidence against the signal. Retry only on fresh evidence.
                 failures.add(new ConstructionFailure(plan, ex.toString()));
@@ -86,8 +89,24 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
     public DemodulationTrialRunner.Event poll() {
         ensureOpen();
         var event = runner.poll();
+        if (event != null && event.failure() == null && event.output() != null) {
+            var q = quality.get(event.trialId());
+            if (q != null) {
+                if (event.output().reset()) { q.count = 0; q.energy = 0; }
+                for (var symbol : event.output().symbols()) {
+                    q.energy += symbol.i()*symbol.i() + symbol.q()*symbol.q();
+                    q.count++;
+                }
+                if (q.count >= 4096 && q.energy / q.count < 1e-12) {
+                    active.remove(event.trialId()); quality.remove(event.trialId()); runner.cancel(event.trialId());
+                    return new DemodulationTrialRunner.Event(event.trialId(), event.generation(), event.firstInputIndex(), event.output(),
+                            "Pruned after 4096 symbols with negligible normalised energy; inconclusive, possible fade");
+                }
+                if (q.count >= 4096) { q.count = 0; q.energy = 0; }
+            }
+        }
         if (event != null && (event.failure() != null || event.output() != null && (event.output().status().equals("UNSUPPORTED") || event.output().status().equals("INVALID")))) {
-            active.remove(event.trialId()); runner.cancel(event.trialId());
+            active.remove(event.trialId()); quality.remove(event.trialId()); runner.cancel(event.trialId());
         }
         return event;
     }
@@ -96,5 +115,5 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
     public long droppedInputBlocks() { return runner.droppedInputBlocks(); }
     public long droppedResults() { return runner.droppedResults(); }
     private void ensureOpen() { if (closed) throw new IllegalStateException("Controller closed"); }
-    @Override public void close() { if (!closed) { closed = true; active.clear(); runner.close(); } }
+    @Override public void close() { if (!closed) { closed = true; active.clear(); quality.clear(); runner.close(); } }
 }

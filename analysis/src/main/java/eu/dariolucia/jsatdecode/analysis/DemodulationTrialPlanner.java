@@ -23,6 +23,7 @@ public final class DemodulationTrialPlanner {
                 else if(f.equals("QPSK/OQPSK")){add(families,Family.QPSK);add(families,Family.OQPSK);}
                 else if(f.equals("8PSK"))add(families,Family.PSK8);
                 else if(f.startsWith("2-FSK"))add(families,Family.FSK2);
+                else if(f.startsWith("4-FSK"))add(families,Family.FSK4);
                 else if(f.startsWith("OOK/ASK"))add(families,Family.OOK);
                 else if(f.startsWith("QAM/ASK"))add(families,Family.QAM16);
             }
@@ -31,7 +32,10 @@ public final class DemodulationTrialPlanner {
         if(!Double.isFinite(f)||Math.abs(f)>=snapshot.sampleRate()/2)f=0;
         for(double rate:rates)for(var family:families) {
             if(out.size()>=4)return List.copyOf(out);
-            double period=snapshot.sampleRate()/rate;String preferred=(family==Family.BPSK || family==Family.QPSK) && period>=2 && period<=64 && Math.abs(period-Math.rint(period))<1e-8?"jsatdecode.demod.timing_psk":"jsatdecode.demod.assisted_strobe";
+            double period=snapshot.sampleRate()/rate;
+            boolean psk=family==Family.BPSK || family==Family.QPSK;
+            String preferred=psk && period>=2 && period<=64 && Math.abs(period-Math.rint(period))<1e-8?"jsatdecode.demod.timing_psk":
+                    psk && period>=4 && period<=64?"jsatdecode.demod.gardner_psk":"jsatdecode.demod.assisted_strobe";
             SignalDemodulatorFactory selected=null;for(var p:factories)if(p.descriptor().id().equals(preferred) && p.descriptor().families().contains(family)){selected=p;break;}
             if(selected==null)for(var p:factories)if(p.descriptor().families().contains(family)){selected=p;break;}
             if(selected==null)continue;
