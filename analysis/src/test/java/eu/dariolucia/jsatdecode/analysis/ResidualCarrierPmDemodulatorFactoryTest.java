@@ -32,7 +32,7 @@ class ResidualCarrierPmDemodulatorFactoryTest {
             int scored=0,errors=0,previous=-1,slips=0;
             for(int first=0;first<192000;first+=32000){
                 var out=trial.accept(new ChannelData(Arrays.copyOfRange(f.iq(),2*first,2*(first+32000)),first,0,1,FS,1,0,0));
-                assertEquals("jsatdecode.demod.residual_pm_bpsk",out.providerId());assertTrue(out.explanation().contains("no subcarrier/timing or lock acquisition"));
+                assertEquals("jsatdecode.demod.residual_pm_bpsk",out.providerId());assertTrue(out.explanation().contains("assisted timing; no lock assessment"));
                 for(var s:out.symbols()){
                     int symbol=(int)(s.inputSampleIndex()/16);if(symbol<1000)continue;
                     if(previous>=0 && symbol!=previous+1)slips++;previous=symbol;

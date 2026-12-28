@@ -36,8 +36,18 @@ public final class DemodulationTrialRunner implements AutoCloseable {
     /** Per-provider call deadline in milliseconds, between 50 and 5000. */
     public DemodulationTrialRunner(long deadlineMillis){if(deadlineMillis<50 || deadlineMillis>5000)throw new IllegalArgumentException("Deadline must be 50–5000 ms");this.deadlineMillis=deadlineMillis;worker=new Thread(this::run,"demodulation-trials");worker.setDaemon(true);worker.start();}
     /** Adds one independent trial; no more than four active or failed trials are retained. */
-    public synchronized long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration) {
+    public long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration) {
+        return addInternal(factory,configuration,null);
+    }
+    /** Adds a trial with immutable provider-specific settings under the same construction deadline. */
+    public long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration,java.util.Map<String,Double> parameters) {
+        return addInternal(factory,configuration,Objects.requireNonNull(parameters));
+    }
+    private synchronized long addInternal(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration,java.util.Map<String,Double> parameters) {
         Objects.requireNonNull(factory);Objects.requireNonNull(configuration);
+        var settings=parameters==null?null:java.util.Map.copyOf(parameters);
+        if(settings!=null && (settings.size()>16 || settings.entrySet().stream().anyMatch(e->!e.getKey().matches("[a-z][a-z0-9_]{0,47}") || !Double.isFinite(e.getValue()))))
+            throw new IllegalArgumentException("Invalid provider parameters");
         synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(closed || entries.size()>=4 || !retired.isEmpty())throw new IllegalStateException("Trial runner closed, full, or awaiting provider termination");}
         var executor=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"demodulation-construction");t.setDaemon(true);return t;});
         final class Construction { boolean abandoned; SignalDemodulatorFactory.Trial trial; }
@@ -47,7 +57,7 @@ public final class DemodulationTrialRunner implements AutoCloseable {
             var descriptor=Objects.requireNonNull(factory.descriptor());
             if(descriptor.spiVersion()!=SignalDemodulatorFactory.SPI_VERSION || !descriptor.families().contains(configuration.family()))
                 throw new IllegalArgumentException("Provider does not advertise requested family or SPI");
-            var trial=Objects.requireNonNull(factory.create(configuration));
+            var trial=Objects.requireNonNull(settings==null?factory.create(configuration):factory.create(configuration,settings));
             synchronized(state){if(state.abandoned){trial.close();return null;}state.trial=trial;}
             return new Created(descriptor.id(),trial);
         });

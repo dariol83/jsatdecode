@@ -405,3 +405,87 @@ analysis blocks were dropped; the fixtures still met their existing checks and
 did not activate the new assisted PM trial. These environment-dependent
 drops do not measure PM trial performance, but leave live load and continuity
 qualification open.
+
+## Assisted live trials and subcarrier tracking continuation
+
+Inspector's **Start assisted live trial** accepts the same provider, waveform
+and provider-specific settings as the assisted snapshot. It uses the optional
+live-trial service and does not require RF feature classification to succeed.
+Starting a new assisted or automatic session replaces the previous live session;
+**Stop live trials** stops either. The latest actual symbol block is plotted and
+can be exported with `assisted=true`, its trial ID and the user-supplied
+provider parameters. This export is bounded to the latest block, not a
+continuous soft-bit recording. Automatic trials continue to use feature
+snapshots and are labelled/exported as automatic.
+
+The live adapter polls the selected channel's bounded rolling history, removes
+overlap and sends at most 65,536 new channel samples at a time to the existing
+two-block runner. Provider construction and processing use the runner's
+750 ms per-call deadline. It counts rejected runner input blocks, dropped
+results and missed history samples; queued or in-flight work invalidated at a
+gap is discarded but is not included in the rejected-input counter. A dropped
+block or true source-index gap invalidates old results, clears the
+displayed symbol block and resets the provider before subsequent samples.
+In-flight results from before a discontinuity cannot repopulate the plot.
+Retunes/generation or channel format changes also reset the trial. A channel
+sample-rate change requires the user to start a new assisted trial. This is a
+bounded monitoring path, not a lossless subscription: a fast channel, stalled
+worker or short history can cause gaps. No timing or frame lock follows from
+an active trial or a constellation. The optional SPI methods for assisted live
+sessions and user-parameter provenance have defaults so existing automatic
+service providers remain compatible; a provider that does not implement the
+extension explicitly reports it unavailable.
+
+`jsatdecode.demod.residual_pm_tracking_bpsk` is a separate residual-carrier PM
+provider built on the fixed-subcarrier trial. Alongside the carrier PLL it mixes
+the recovered PM phase with cosine and sine at the supplied subcarrier prior,
+integrates both over each symbol and applies a decision-directed BPSK
+subcarrier loop. At every symbol it applies phase gain 0.08 and an integral
+gain of 0.00004 rad/channel-sample per symbol, with frequency correction
+clamped to ±0.02 rad/channel-sample. Its output I/Q is the actual recovered
+symbol pair in phase-radian units; the signed I metric favours bit 0. The
+reported correction is relative to the supplied subcarrier frequency, and a
+180° phase/polarity ambiguity remains. Initial carrier and subcarrier
+frequency, nominal symbol rate and symbol timing are still user-supplied.
+The loop has no validated acquisition-range, lock/loss detector, adaptive
+timing, matched filter, calibrated LLR or frame/protocol validation; it can
+produce tentative symbols on noise and may fail to acquire near an ambiguous
+phase or under fading and interference. The previous fixed-subcarrier provider
+remains selectable with its original behavior.
+
+For synthetic verification, an independent transmitter generated 16,000 random
+BPSK symbols with a 0.8 rad PM index, 512 symbols/s at 8,192 samples/s,
+nominal 1,024 Hz subcarrier with offsets −0.6/+0.6 Hz, initial subcarrier phase
+0.8/2.4 rad, 0.4 rad initial carrier phase and +1 Hz carrier offset. All eight
+combinations of subcarrier offset, phase and either no noise or independent
+Gaussian I/Q noise of standard deviation 0.05 (about 23 dB complex-input SNR)
+scored 13,999 bits after discarding the first 2,000 symbols for settling; the
+last symbol was not emitted before the fixture ended. After one global legal
+polarity choice per case, each had zero bit errors and zero symbol slips. The
+predeclared acceptance requires at least 13,990 bits, zero slips and fewer than
+1% bit errors. One 60,000-sample PM/BPSK signal was also checked
+against six 10,000-sample partitions and a gap reset. These cases are narrow
+assisted, high-SNR tests, not an acquisition range or a comparison against an
+independent receiver.
+
+Additional synthetic checks pass a parameterised PM waveform through the
+assisted live session without any feature snapshot, score over 3,500 known bits,
+verify source coordinates, gap resets and stale in-flight-result suppression,
+and exercise the parameterised provider-construction deadline and late cleanup.
+An Inspector integration test discovers both services, starts a tracked PM
+trial without evidence, and verifies that the output and user parameters reach
+the live adapter; JSON export preserves the same provenance. Real captures,
+weak-carrier/low-SNR/fade/interference sweeps, varied pulse shapes and rates,
+carrier/subcarrier ambiguity decisions, hardware, GUI interaction and the
+live-resource/throughput quality gates remain open.
+
+Verification in this continuation: the JDK 25 full Maven reactor `package`
+build passed, including analysis, Inspector, mission decoders, integration
+and deployment. Four desktop tests and one HackRF native-test-double test were
+skipped. A subsequent focused analysis/Inspector run covers the final legacy
+factory-dispatch and provider-reset visibility fixes. The existing paced scanner
+fixture reported 661 dropped CF32 analysis blocks out of 4,096 offers in the
+full run (and 3,256 in the focused rerun), while the corresponding full-run
+CS16 case reported none. These fixtures passed their existing checks and did
+not enable the assisted PM trial; their variable losses do not quantify the
+new trial's cost, but reinforce the need for live throughput qualification.

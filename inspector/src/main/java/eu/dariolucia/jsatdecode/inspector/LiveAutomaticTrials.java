@@ -12,15 +12,17 @@ final class LiveAutomaticTrials implements AutoCloseable {
     private String latest="Waiting for RF evidence";
     LiveAutomaticTrials(long channelId,AutomaticTrialFactory.Session session){this.channelId=channelId;this.session=session;}
     long channelId(){return channelId;}
+    boolean assisted(){return session.assisted();}
+    java.util.Map<String,Double> parameters(){return java.util.Map.copyOf(session.providerParameters());}
     AutomaticTrialFactory.Observation observation(){return matchingEvidence?session.latestObservation():null;}
     String advance(ChannelData data,SignalFeatureFactory.Snapshot evidence){
-        matchingEvidence=evidence!=null && evidence.channelId()==channelId && evidence.generation()==data.generation() && evidence.sampleRate()==data.sampleRate();
+        matchingEvidence=!session.requiresEvidence() || evidence!=null && evidence.channelId()==channelId && evidence.generation()==data.generation() && evidence.sampleRate()==data.sampleRate();
         if(!matchingEvidence)return "Waiting for matching RF evidence";
         if(generation!=data.generation() || decimation!=data.decimation() || delay!=data.delayInputSamples() || rate!=data.sampleRate()){
             if(generation!=data.generation())evidenceIndex=-1;
             generation=data.generation();decimation=data.decimation();delay=data.delayInputSamples();rate=data.sampleRate();cursor=-1;
         }
-        if(evidence.firstInputIndex()>evidenceIndex){session.update(evidence);evidenceIndex=evidence.firstInputIndex();}
+        if(session.requiresEvidence() && evidence.firstInputIndex()>evidenceIndex){session.update(evidence);evidenceIndex=evidence.firstInputIndex();}
         long start=data.firstInputIndex(),end=Math.addExact(start,Math.multiplyExact((long)data.size(),data.decimation()));
         if(cursor<0)cursor=Math.max(start,end-Math.min(data.size(),65536L)*decimation);
         if(cursor<start){missing+=Math.max(0,(start-cursor)/decimation);cursor=start;}

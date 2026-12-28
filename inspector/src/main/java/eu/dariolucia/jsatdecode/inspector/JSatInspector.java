@@ -478,7 +478,34 @@ public final class JSatInspector {
                 }
             });
         }
-        @Override public void stopAutomaticDemodulation(){submit(()->{stopAutomaticTrialsInternal();onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Automatic trials off");});});}
+        @Override public void startAssistedLiveDemodulation(long id,String providerId,eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.Configuration configuration,java.util.Map<String,Double> parameters){
+            var settings=java.util.Map.copyOf(parameters);
+            submit(()->{
+                stopAutomaticTrialsInternal();
+                try{
+                    var scanner=discovery;
+                    if(scanner==null)throw new IllegalStateException("Channel no longer exists");
+                    var channel=scanner.channels().stream().filter(c->c.id()==id).findFirst().orElseThrow(()->new IllegalStateException("Channel no longer exists"));
+                    if(channel.sampleRate()!=configuration.sampleRate())throw new IllegalStateException("Channel rate changed; configure the trial again");
+                    var factories=java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.class).iterator();
+                    if(!factories.hasNext())throw new IllegalStateException("Live trial service unavailable");
+                    var service=factories.next();eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory selected=null;
+                    for(var provider:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)){
+                        var descriptor=provider.descriptor();
+                        if(descriptor.id().equals(providerId) && descriptor.spiVersion()==eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.SPI_VERSION){
+                            if(selected!=null)throw new IllegalStateException("Duplicate demodulator provider ID");selected=provider;
+                        }
+                    }
+                    if(selected==null)throw new IllegalStateException("Demodulator provider unavailable");
+                    liveTrials=new LiveAutomaticTrials(id,service.createAssisted(id,selected,configuration,settings));
+                    onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Assisted live trial started for channel "+id);});
+                }catch(Exception | java.util.ServiceConfigurationError e){
+                    LOG.log(System.Logger.Level.WARNING,"Assisted live trial failed to start",e);
+                    onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Assisted live trial unavailable: "+e.getMessage());});
+                }
+            });
+        }
+        @Override public void stopAutomaticDemodulation(){submit(()->{stopAutomaticTrialsInternal();onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials off");});});}
         private void stopAutomaticTrialsInternal(){var old=liveTrials;liveTrials=null;if(old!=null)old.close();}
 
         @Override
@@ -514,10 +541,14 @@ public final class JSatInspector {
         }
 
         @Override public void exportAutomaticDemodulation(long id,eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation observation,Path path) {
-            window.setChannelBusy(true,"Exporting tentative automatic symbols...");
+            exportLiveDemodulation(id,observation,false,java.util.Map.of(),path);
+        }
+        @Override public void exportLiveDemodulation(long id,eu.dariolucia.jsatdecode.api.analysis.AutomaticTrialFactory.Observation observation,boolean assisted,java.util.Map<String,Double> parameters,Path path) {
+            var settings=java.util.Map.copyOf(parameters);
+            window.setChannelBusy(true,"Exporting tentative live symbols...");
             submit(()->{
-                try {DemodulationExport.write(path,id,observation.configuration(),observation.output(),false,observation.trialId());onEdt(()->window.setChannelBusy(false,"Exported "+path));}
-                catch(Exception e){LOG.log(System.Logger.Level.WARNING,"Automatic demodulation export failed",e);onEdt(()->window.setChannelBusy(false,"Export failed: "+e.getMessage()));}
+                try {DemodulationExport.write(path,id,observation.configuration(),observation.output(),assisted,observation.trialId(),settings);onEdt(()->window.setChannelBusy(false,"Exported "+path));}
+                catch(Exception e){LOG.log(System.Logger.Level.WARNING,"Live demodulation export failed",e);onEdt(()->window.setChannelBusy(false,"Export failed: "+e.getMessage()));}
             });
         }
 
@@ -789,13 +820,13 @@ public final class JSatInspector {
                 if(liveTrials!=null && scanner!=null){
                     try {
                         var live=liveTrials;
-                        if(scanner.channels().stream().noneMatch(c->c.id()==live.channelId())){stopAutomaticTrialsInternal();onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Automatic trials stopped: channel closed");});}
+                        if(scanner.channels().stream().noneMatch(c->c.id()==live.channelId())){stopAutomaticTrialsInternal();onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials stopped: channel closed");});}
                         else {
                             String text=live.advance(scanner.channelData(live.channelId()),scanner.latestFeatures());
-                            var observation=live.observation();
-                            onEdt(()->{if(liveTrials==live){window.displayAutomaticTrials(text);window.displayAutomaticObservation(live.channelId(),observation);}});
+                            var observation=live.observation();boolean assisted=live.assisted();var providerParameters=live.parameters();
+                            onEdt(()->{if(liveTrials==live){window.displayAutomaticTrials(text);window.displayAutomaticObservation(live.channelId(),observation,assisted,providerParameters);}});
                         }
-                    } catch(Exception e){stopAutomaticTrialsInternal();LOG.log(System.Logger.Level.WARNING,"Automatic trials stopped",e);onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Automatic trials stopped: "+e.getMessage());});}
+                    } catch(Exception e){stopAutomaticTrialsInternal();LOG.log(System.Logger.Level.WARNING,"Live trials stopped",e);onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials stopped: "+e.getMessage());});}
                 }
                 Throwable recordingFailure = receiver.recordingFailure();
                 if (recordingFailure != null && recordingFailure != reportedRecordingFailure) {
@@ -825,7 +856,7 @@ public final class JSatInspector {
 
         private void stopDiscoveryInternal() {
             stopAutomaticTrialsInternal();
-            onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Automatic trials off");});
+            onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials off");});
             SignalScannerFactory.Session old = discovery;
             discovery = null;
             scannerRunning = false;

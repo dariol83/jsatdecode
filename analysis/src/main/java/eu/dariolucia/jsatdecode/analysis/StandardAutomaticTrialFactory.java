@@ -32,7 +32,9 @@ public final class StandardAutomaticTrialFactory implements AutomaticTrialFactor
                 var event=trials.poll(); if(event==null)return null;
                 if(event.failure()!=null){if(latest!=null && latest.trialId()==event.trialId())latest=null;return "Trial "+event.trialId()+": "+event.failure();}
                 var output=event.output();
-                if(output!=null && event.generation()==generation && event.firstInputIndex()>=minOutputIndex && !output.symbols().isEmpty()) {
+                boolean current=output!=null && event.generation()==generation && event.firstInputIndex()>=minOutputIndex;
+                if(current && output.reset())latest=null;
+                if(current && !output.symbols().isEmpty()) {
                     var match=trials.trials().stream().filter(t->t.id()==event.trialId()).findFirst();
                     if(match.isPresent())latest=new Observation(event.trialId(),match.get().plan().configuration(),output);
                 }
@@ -46,5 +48,9 @@ public final class StandardAutomaticTrialFactory implements AutomaticTrialFactor
             }
             @Override public void close() {trials.close();}
         };
+    }
+    @Override public Session createAssisted(long channelId,SignalDemodulatorFactory provider,
+                                             SignalDemodulatorFactory.Configuration configuration,java.util.Map<String,Double> parameters) {
+        return new AssistedLiveTrial(channelId,provider,configuration,parameters);
     }
 }
