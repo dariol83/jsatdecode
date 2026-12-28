@@ -20,24 +20,28 @@ public final class DemodulationTrialRunner implements AutoCloseable {
         final long id;final String provider;final SignalDemodulatorFactory.Family family;final SignalDemodulatorFactory.Trial trial;
         final java.util.concurrent.atomic.AtomicBoolean closed=new java.util.concurrent.atomic.AtomicBoolean();volatile boolean active=true;
         long generation=-1,end;int decimation,delay;double sampleRate;
+        final java.util.concurrent.ExecutorService executor=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"demodulation-provider");t.setDaemon(true);return t;});
         Entry(long id,String provider,SignalDemodulatorFactory.Family family,SignalDemodulatorFactory.Trial trial){this.id=id;this.provider=provider;this.family=family;this.trial=trial;}
     }
     private final Object lock=new Object();
     private final LinkedHashMap<Long,Entry> entries=new LinkedHashMap<>();
+    private final List<java.util.concurrent.ExecutorService> retired=new ArrayList<>();
     private final ArrayBlockingQueue<Work> input=new ArrayBlockingQueue<>(2);
     private final ArrayBlockingQueue<Event> results=new ArrayBlockingQueue<>(4);
     private final ConcurrentLinkedQueue<Entry> toClose=new ConcurrentLinkedQueue<>();
     private final AtomicLong inputDrops=new AtomicLong(),resultDrops=new AtomicLong();
-    private final Thread worker;private long nextId=1,epoch,generation=-1;private boolean closed;
+    private final Thread worker;private final long deadlineMillis;private long nextId=1,epoch,generation=-1;private boolean closed;
     /** Starts a daemon worker. Trials are created on the caller's management thread. */
-    public DemodulationTrialRunner(){worker=new Thread(this::run,"demodulation-trials");worker.setDaemon(true);worker.start();}
+    public DemodulationTrialRunner(){this(750);}
+    /** Per-provider call deadline in milliseconds, between 50 and 5000. */
+    public DemodulationTrialRunner(long deadlineMillis){if(deadlineMillis<50 || deadlineMillis>5000)throw new IllegalArgumentException("Deadline must be 50–5000 ms");this.deadlineMillis=deadlineMillis;worker=new Thread(this::run,"demodulation-trials");worker.setDaemon(true);worker.start();}
     /** Adds one independent trial; no more than four active or failed trials are retained. */
     public long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration) {
         Objects.requireNonNull(factory);Objects.requireNonNull(configuration);
-        synchronized(lock){if(closed || entries.size()>=4)throw new IllegalStateException("Trial runner closed or full");}
+        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(closed || entries.size()>=4 || !retired.isEmpty())throw new IllegalStateException("Trial runner closed, full, or awaiting timed-out provider termination");}
         String provider=Objects.requireNonNull(factory.descriptor()).id();
         var trial=Objects.requireNonNull(factory.create(configuration));
-        synchronized(lock){if(!closed && entries.size()<4){long id=nextId++;entries.put(id,new Entry(id,provider,configuration.family(),trial));return id;}}
+        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(!closed && entries.size()<4 && retired.isEmpty()){long id=nextId++;entries.put(id,new Entry(id,provider,configuration.family(),trial));return id;}}
         trial.close();throw new IllegalStateException("Trial runner closed or full");
     }
     /** Requests cancellation; a currently running provider must cooperate before it can be closed. */
@@ -55,7 +59,19 @@ public final class DemodulationTrialRunner implements AutoCloseable {
             synchronized(lock){if(closed)break;if(work==null || work.epoch()!=epoch)continue;}
             List<Entry> copy;synchronized(lock){copy=new ArrayList<>(entries.values());}
             for(var entry:copy){if(!entry.active)continue;SignalDemodulatorFactory.Output out=null;String failure=null;
-                try{var d=work.data();boolean same=entry.generation==d.generation() && entry.decimation==d.decimation()
+                var future=entry.executor.submit(()->process(entry,work.data()));
+                try {out=future.get(deadlineMillis,TimeUnit.MILLISECONDS);}
+                catch(java.util.concurrent.TimeoutException e){future.cancel(true);scheduleClose(entry);failure="Provider exceeded "+deadlineMillis+" ms deadline";entry.active=false;}
+                catch(InterruptedException e){future.cancel(true);scheduleClose(entry);Thread.currentThread().interrupt();failure="Provider interrupted";entry.active=false;}
+                catch(java.util.concurrent.ExecutionException | RuntimeException e){failure=e.toString();entry.active=false;toClose.add(entry);}
+                synchronized(lock){if(closed || work.epoch()!=epoch || entries.get(entry.id)!=entry)continue;
+                    if(!results.offer(new Event(entry.id,work.data().generation(),work.data().firstInputIndex(),out,failure)))resultDrops.incrementAndGet();}
+            }
+        }}finally{List<Entry> remaining;synchronized(lock){remaining=new ArrayList<>(entries.values());entries.clear();input.clear();results.clear();}
+            for(var e:remaining)if(e.active){e.active=false;toClose.add(e);}drainClosed();}}
+    private SignalDemodulatorFactory.Output process(Entry entry,ChannelData data) {
+        SignalDemodulatorFactory.Output out=null;
+        var d=data;boolean same=entry.generation==d.generation() && entry.decimation==d.decimation()
                             && entry.delay==d.delayInputSamples() && entry.sampleRate==d.sampleRate();
                     if(same && d.firstInputIndex()<entry.end)out=new SignalDemodulatorFactory.Output(entry.provider,entry.family,"OVERLAP",
                             "Overlapping block rejected by trial runner",d.generation(),d.delayInputSamples(),d.decimation(),false,List.of());
@@ -67,14 +83,13 @@ public final class DemodulationTrialRunner implements AutoCloseable {
                             throw new IllegalStateException("Mismatched trial output identity or generation");
                         if(out.status().equals("INVALID") || out.status().equals("UNSUPPORTED") || out.status().equals("OVERLAP")){entry.trial.reset();entry.generation=-1;}
                         else {entry.generation=d.generation();entry.end=end;entry.decimation=d.decimation();entry.delay=d.delayInputSamples();entry.sampleRate=d.sampleRate();}
-                    }}
-                catch(RuntimeException | LinkageError | AssertionError e){out=null;failure=e.toString();entry.active=false;toClose.add(entry);}
-                synchronized(lock){if(closed || work.epoch()!=epoch || entries.get(entry.id)!=entry)continue;
-                    if(!results.offer(new Event(entry.id,work.data().generation(),work.data().firstInputIndex(),out,failure)))resultDrops.incrementAndGet();}
-            }
-        }}finally{List<Entry> remaining;synchronized(lock){remaining=new ArrayList<>(entries.values());entries.clear();input.clear();results.clear();}
-            for(var e:remaining)if(e.active){e.active=false;toClose.add(e);}drainClosed();}}
-    private void drainClosed(){Entry e;while((e=toClose.poll())!=null)if(e.closed.compareAndSet(false,true))try{e.trial.close();}catch(RuntimeException ignored){ }}
+                    }
+        return out;
+    }
+    private void scheduleClose(Entry e){if(e.closed.compareAndSet(false,true)){try{e.executor.submit(e.trial::close);}catch(RuntimeException ignored){}e.executor.shutdown();synchronized(lock){retired.add(e.executor);}}}
+    private void drainClosed(){Entry e;while((e=toClose.poll())!=null)if(e.closed.compareAndSet(false,true)) {
+        if(!e.executor.isShutdown())try{var f=e.executor.submit(e.trial::close);try{f.get(deadlineMillis,TimeUnit.MILLISECONDS);}catch(Exception ex){f.cancel(true);}}catch(RuntimeException ignored){}finally{e.executor.shutdownNow();if(!e.executor.isTerminated())synchronized(lock){retired.add(e.executor);}}
+    }}
     /** Stops admission and requests cancellation; waits at most one second for cooperative providers. */
     @Override public void close(){synchronized(lock){if(closed)return;closed=true;input.clear();results.clear();}worker.interrupt();
         try{worker.join(1000);}catch(InterruptedException e){Thread.currentThread().interrupt();}}

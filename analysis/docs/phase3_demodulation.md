@@ -120,9 +120,35 @@ channel identity. Cancellation removes queued results and requests provider
 closure on the worker. A provider exception disables that trial without
 stopping the others. The worker may still be occupied by an uncooperative
 provider: cancellation and close cannot forcibly stop arbitrary Java code, and
-there is no per-provider deadline yet.
+each call has a configurable 50–5000 ms deadline (default 750 ms). A timed-out
+trial is disabled; its executor is interrupted and its close is queued behind
+the call, never concurrently with it. Other trials can continue. To bound
+uncooperative threads, adding a new trial is refused while a timed-out or
+closing provider has not terminated. Java cannot forcibly stop such code.
 
 This runner is infrastructure, not yet connected to the Inspector's channel
 stream or automatic trial construction. Inspector still runs assisted snapshots;
 continuous UI updates, trial deadlines, acquired demodulators, lock reporting,
 and live-resource qualification remain open.
+
+## Trial planning, carrier tracking and 8-PSK continuation
+
+`DemodulationTrialPlanner` proposes at most four candidates from observed
+same-window combined rates and ranked modulation families. It uses the peak as
+a tentative carrier prior and explicit default amplitude/timing; no rate or
+family is validated. It selects only advertised providers, preferring the
+integer-grid PSK provider when applicable. It does not start trials, consume live
+updates, retry or prune; caller must check snapshot provenance and organise
+execution. Unsupported/missing observations are not negative evidence.
+
+`jsatdecode.demod.tracking_psk` is a separate BPSK/QPSK decision-directed
+carrier-loop trial with fixed phase gain 0.01 and frequency gain 0.000025 per
+sample, frequency correction clamped to ±0.05 rad/sample. The user supplies
+symbol rate, approximate carrier offset and timing. It retains loop state across
+contiguous blocks, resets on discontinuity and reports tentative symbols only;
+timing tracking, lock assessment, loop tuning and strong-noise qualification
+are not implemented. The assisted-strobe provider also offers 8-PSK, with
+unit-circle Gray phase index bits MSB first. Its geometry-based signed metrics
+are uncalibrated. Additional demodulators, continuous Inspector integration,
+full automatic scheduling, and synthetic, capture and hardware qualification
+remain open.

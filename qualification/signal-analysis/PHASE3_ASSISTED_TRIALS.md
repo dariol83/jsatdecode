@@ -93,3 +93,23 @@ results, and rejection of an old generation. The assisted, coarse-carrier,
 timing and off-bin provider tests passed alongside these checks. This is a
 focused software regression, not live-stream integration, deadline enforcement,
 end-to-end recorder impact testing, or hardware qualification.
+
+## Planning, deadlines, tracking and 8-PSK continuation
+
+Focused synthetic tests passed for eight Gray-coded 8-PSK states; BPSK and
+QPSK with a 2 Hz residual carrier offset over 65,536 samples using supplied
+symbol timing (after 512-symbol settling, compared up to the relevant phase
+ambiguity); same-window candidate planning; and a deliberately uncooperative
+provider timing out while another trial proceeds. The timeout test also checks
+that a new trial is refused while the timed-out provider remains alive. These
+fixtures are not full BER sweeps, lock qualification or a test of automatic
+live Inspector processing. Existing runner and assisted/coarse PSK tests were
+included in the focused regression. Real captures, tracking under fading and
+drift, more demodulators, live integration and resource qualification remain.
+
+`mvn -pl analysis -am verify` passed with 249 analysis JUnit tests before the
+final timeout-resource guard; the affected provider and runner tests were then
+rerun successfully. The guard prevents repeatedly creating replacement threads
+while a timed-out provider remains uncooperative. The planner and streaming
+runner are not yet wired to live Inspector trials. This continuation does not
+complete the Phase 3 implementation or qualification gates.
