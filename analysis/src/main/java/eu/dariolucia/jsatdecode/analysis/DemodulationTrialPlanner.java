@@ -18,7 +18,7 @@ public final class DemodulationTrialPlanner {
                 if(m.id().matches("combined_rate\\.[123]\\.frequency") && m.value()>0 && m.value()<=snapshot.sampleRate()/2 && !rates.contains(m.value()))rates.add(m.value());
                 if(m.id().equals("peak.offset"))carrier=m.value();
             }
-            for(var h:r.hypotheses()) {String f=h.family();
+            for(var h:r.hypotheses()) {if(h.status().equals("REJECTED") || h.status().equals("UNSUPPORTED") || h.status().equals("INSUFFICIENT"))continue; String f=h.family();
                 if(f.equals("BPSK"))add(families,Family.BPSK);
                 else if(f.equals("QPSK/OQPSK")){add(families,Family.QPSK);add(families,Family.OQPSK);}
                 else if(f.equals("8PSK"))add(families,Family.PSK8);
@@ -29,10 +29,11 @@ public final class DemodulationTrialPlanner {
         }
         var out=new ArrayList<Plan>();double f=carrier==null?0:carrier;
         if(!Double.isFinite(f)||Math.abs(f)>=snapshot.sampleRate()/2)f=0;
-        for(var family:families)for(double rate:rates) {
+        for(double rate:rates)for(var family:families) {
             if(out.size()>=4)return List.copyOf(out);
             double period=snapshot.sampleRate()/rate;String preferred=(family==Family.BPSK || family==Family.QPSK) && period>=2 && period<=64 && Math.abs(period-Math.rint(period))<1e-8?"jsatdecode.demod.timing_psk":"jsatdecode.demod.assisted_strobe";
             SignalDemodulatorFactory selected=null;for(var p:factories)if(p.descriptor().id().equals(preferred) && p.descriptor().families().contains(family)){selected=p;break;}
+            if(selected==null)for(var p:factories)if(p.descriptor().families().contains(family)){selected=p;break;}
             if(selected==null)continue;
             var cfg=new Configuration(family,snapshot.sampleRate(),rate,f,0,period/2,1,.5);
             out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory same-window rate and family; peak is only a carrier prior; amplitude and timing are defaults, not lock or validation"));

@@ -10,11 +10,10 @@ provider is registered on both the classpath and Java module path.
 ## Assisted fixed-parameter provider
 
 `jsatdecode.demod.assisted_strobe` supports BPSK, QPSK, OQPSK (Q delayed by
-half a symbol), OOK, binary FSK and square 16-QAM. These are exploratory,
+half a symbol), 8-PSK, OOK, binary FSK, full-response MSK and square 16-QAM. These are exploratory,
 fixed-parameter trials; they **do not** perform carrier or timing acquisition,
 matched filtering, equalisation or lock assessment. They must not be used to
-claim a valid bitstream or frame lock. MSK/GMSK, 4-FSK, 8PSK and residual-carrier
-PM/subcarrier recovery are not implemented by this provider; requesting them
+claim a valid bitstream or frame lock. GMSK, 4-FSK and residual-carrier PM/subcarrier recovery are not implemented by this provider; requesting them
 throws `UnsupportedOperationException`. Other providers can advertise their own
 families and mapping.
 
@@ -152,3 +151,50 @@ unit-circle Gray phase index bits MSB first. Its geometry-based signed metrics
 are uncalibrated. Additional demodulators, continuous Inspector integration,
 full automatic scheduling, and synthetic, capture and hardware qualification
 remain open.
+
+## Automatic trial controller and assisted MSK continuation
+
+`AutomaticDemodulationTrials` is a management-thread component that combines
+feature-based planning with the bounded runner for a single explicit channel.
+It constructs up to four trials from fresh same-channel snapshots and accepts
+ordered channel blocks separately. A configuration revision, generation or
+sample-rate change cancels the existing trials and invalidates queued and
+in-flight work; blocks from a different generation or rate are rejected.
+Callers must preserve source indices and call `poll`; input and output drop
+counters remain visible. Missing evidence does not reject running trials.
+Provider failures and invalid/unsupported outputs remove a trial; a later
+snapshot may retry the same plan at most twice per epoch. Memory is limited to
+64 distinct attempted plans per epoch. There is no quality-based pruning or
+automatic refinement yet. Construction failures are exposed on the controller;
+failed output events may be lost when the bounded output queue is full. The
+controller is not yet connected to Inspector's live channel stream or UI.
+Planner candidates are ordered across modulation families for each rate, and
+can use another advertised provider when a built-in preference is unavailable.
+The planner still requires feature names and rate candidates it understands.
+Descriptor discovery and planning run on the caller's management thread and
+must only be used with trusted, bounded provider descriptors.
+
+Runner construction and descriptor calls made by `add` now have the configured
+per-call deadline as do processing and reset. A construction that ignores
+interruption prevents additional admission until it terminates; a trial returned
+late is closed on its construction thread. Arbitrary Java provider code cannot
+be forcibly stopped. Provider discovery in the planner/controller is not
+covered by that deadline, nor is the caller's use of a provider descriptor.
+
+The assisted provider accepts the `MSK` family as a noncoherent adjacent-sample
+frequency discriminator with user-supplied carrier offset and timing. It assumes
+full-response, rectangular-frequency continuous-phase MSK; it does not validate
+modulation index, track timing/carrier, integrate over symbols or support GMSK.
+Its signed metrics and bit mapping are identical to the binary FSK profile.
+A deterministic noiseless continuous-phase fixture tested 16,384 random bits
+at 8 samples/symbol over four blocks with zero sign errors, using known timing
+and CFO. This narrow reference is not Phase 3 qualification and says nothing
+about fading, Gaussian shaping, drift or noise performance.
+
+Verification in this environment: the changed Java sources compiled with JDK 25;
+two new tests plus the synthetic MSK test and five existing Phase 3 regression
+methods passed using a small local assertion harness. The Maven test command
+could not resolve Maven Central dependencies, so the complete Maven reactor and
+JUnit suite have not been run here. Hardware/capture and all P3 quality gates
+remain open, including recovery, lock metrics, live UI integration and broader
+reference fixtures.

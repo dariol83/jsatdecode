@@ -36,20 +36,43 @@ public final class DemodulationTrialRunner implements AutoCloseable {
     /** Per-provider call deadline in milliseconds, between 50 and 5000. */
     public DemodulationTrialRunner(long deadlineMillis){if(deadlineMillis<50 || deadlineMillis>5000)throw new IllegalArgumentException("Deadline must be 50–5000 ms");this.deadlineMillis=deadlineMillis;worker=new Thread(this::run,"demodulation-trials");worker.setDaemon(true);worker.start();}
     /** Adds one independent trial; no more than four active or failed trials are retained. */
-    public long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration) {
+    public synchronized long add(SignalDemodulatorFactory factory,SignalDemodulatorFactory.Configuration configuration) {
         Objects.requireNonNull(factory);Objects.requireNonNull(configuration);
-        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(closed || entries.size()>=4 || !retired.isEmpty())throw new IllegalStateException("Trial runner closed, full, or awaiting timed-out provider termination");}
-        String provider=Objects.requireNonNull(factory.descriptor()).id();
-        var trial=Objects.requireNonNull(factory.create(configuration));
-        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(!closed && entries.size()<4 && retired.isEmpty()){long id=nextId++;entries.put(id,new Entry(id,provider,configuration.family(),trial));return id;}}
-        trial.close();throw new IllegalStateException("Trial runner closed or full");
+        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(closed || entries.size()>=4 || !retired.isEmpty())throw new IllegalStateException("Trial runner closed, full, or awaiting provider termination");}
+        var executor=java.util.concurrent.Executors.newSingleThreadExecutor(r->{var t=new Thread(r,"demodulation-construction");t.setDaemon(true);return t;});
+        final class Construction { boolean abandoned; SignalDemodulatorFactory.Trial trial; }
+        var state=new Construction();
+        record Created(String provider,SignalDemodulatorFactory.Trial trial) { }
+        var future=executor.submit(()->{
+            var descriptor=Objects.requireNonNull(factory.descriptor());
+            if(descriptor.spiVersion()!=SignalDemodulatorFactory.SPI_VERSION || !descriptor.families().contains(configuration.family()))
+                throw new IllegalArgumentException("Provider does not advertise requested family or SPI");
+            var trial=Objects.requireNonNull(factory.create(configuration));
+            synchronized(state){if(state.abandoned){trial.close();return null;}state.trial=trial;}
+            return new Created(descriptor.id(),trial);
+        });
+        Created created;
+        try { created=future.get(deadlineMillis,TimeUnit.MILLISECONDS); }
+        catch(InterruptedException | java.util.concurrent.TimeoutException e){
+            synchronized(state){state.abandoned=true;if(state.trial!=null)try{executor.submit(state.trial::close);}catch(RuntimeException ignored){}}
+            future.cancel(true);executor.shutdown();synchronized(lock){retired.add(executor);}
+            if(e instanceof InterruptedException)Thread.currentThread().interrupt();
+            throw new IllegalStateException("Provider construction exceeded deadline or was interrupted",e);
+        } catch(java.util.concurrent.ExecutionException e){executor.shutdown();throw new IllegalStateException("Provider construction failed",e.getCause());}
+        executor.shutdown();
+        synchronized(lock){retired.removeIf(java.util.concurrent.ExecutorService::isTerminated);if(!closed && entries.size()<4 && retired.isEmpty()){long id=nextId++;entries.put(id,new Entry(id,created.provider(),configuration.family(),created.trial()));return id;}}
+        created.trial().close();throw new IllegalStateException("Trial runner closed or full");
     }
     /** Requests cancellation; a currently running provider must cooperate before it can be closed. */
     public boolean cancel(long id){synchronized(lock){var entry=entries.remove(id);if(entry==null)return false;entry.active=false;results.removeIf(e->e.trialId()==id);toClose.add(entry);return true;}}
+    /** Returns whether a retained trial can still accept work. */
+    public boolean isActive(long id){synchronized(lock){var entry=entries.get(id);return entry!=null && entry.active;}}
     /** Nonblocking bounded handoff. A rejected input is counted; later input must retain its true source index. */
     public boolean offer(ChannelData data){Objects.requireNonNull(data);if(data.size()>65536)throw new IllegalArgumentException("At most 65536 samples");
         synchronized(lock){if(closed)return false;if(generation>=0 && data.generation()<generation){inputDrops.incrementAndGet();return false;}if(generation!=data.generation()){generation=data.generation();epoch++;results.clear();}
             boolean accepted=input.offer(new Work(data,epoch));if(!accepted)inputDrops.incrementAndGet();return accepted;}}
+    /** Discards queued and in-flight work after a channel configuration change. */
+    public void invalidate() { synchronized(lock) { if(closed) throw new IllegalStateException("Trial runner closed"); epoch++; generation=-1; input.clear(); results.clear(); } }
     /** Removes one result. Data and output are immutable and may be retained by the caller. */
     public Event poll(){synchronized(lock){return results.poll();}}
     public long droppedInputBlocks(){return inputDrops.get();}
