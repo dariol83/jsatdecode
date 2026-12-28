@@ -6,12 +6,52 @@ import java.util.List;
 
 /** Combines same-window measurements without calibrated confidence claims. */
 public final class HypothesisFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.6", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.hypotheses", "Exploratory hypotheses", "1.7", SPI_VERSION,
             512,8192,"Untimed moment/line heuristics do not validate waveform order, coding or protocol"); }
     @Override public Analyser create() { return new Combiner(); }
     private final class Combiner implements FusionAnalyser {
+        private final java.util.ArrayDeque<String> history=new java.util.ArrayDeque<>();
+        private long channel=-1,generation,revision,end,lastIndex,lastTime;
+        private double sampleRate;
+        private eu.dariolucia.jsatdecode.api.analysis.SignalScannerFactory.ChannelRequest request;
+        private boolean prepared;
+        @Override public void reset() {history.clear();channel=-1;prepared=false;}
         @Override public Result analyse(Input input) {
+            var x=input.samples();prepared=false;
+            if(channel!=input.channelId() || generation!=x.generation() || revision!=input.configurationRevision()
+                    || sampleRate!=x.sampleRate() || !input.channel().equals(request))reset();
+            if(channel!=-1 && (x.firstInputIndex()<=lastIndex || x.timestampNanos()<=lastTime))reset();
+            if(channel==-1 || x.firstInputIndex()>=end) {
+                try {
+                    end=Math.addExact(x.firstInputIndex(),Math.multiplyExact((long)x.size(),x.decimation()));
+                    channel=input.channelId();generation=x.generation();revision=input.configurationRevision();sampleRate=x.sampleRate();
+                    request=input.channel();lastIndex=x.firstInputIndex();lastTime=x.timestampNanos();prepared=true;
+                } catch(ArithmeticException overflow) {reset();}
+            }
             return new Result(descriptor().id(),"READY","Waiting for same-window observations",List.of(),List.of());
+        }
+        private Result finish(Result result,List<Result> evidence) {
+            var m=new ArrayList<>(result.measurements());
+            Double noise=value(evidence,"quality.noise.assessed"),suspect=value(evidence,"quality.snr.suspect"),
+                    impulse=value(evidence,"quality.interference.possible_impulse"),transientFlag=value(evidence,"power.possible_transient");
+            boolean assessed=noise!=null && noise==1;
+            boolean warning=suspect!=null && suspect==1 || impulse!=null && impulse==1 || transientFlag!=null && transientFlag==1;
+            m.add(new Measurement("modulation.quality.assessed",assessed?1:0,"flag",null,"same-window conditional noise and interference evidence; missing evidence is not negative evidence"));
+            m.add(new Measurement("modulation.quality.suspect",warning?1:0,"flag",null,"noise/SNR, possible impulse or sampled transient warning; does not disprove a family"));
+            String explanation=result.explanation()+(warning?"; data quality cautions apply to these hypotheses":assessed?"; noise validity checks are conditional":"; noise validity assessment unavailable");
+            if(prepared) {
+                String top=result.hypotheses().isEmpty()?"":result.hypotheses().getFirst().family();
+                if(history.size()==8)history.removeFirst();history.addLast(top);
+                int matches=0,conflicts=0;for(String old:history)if(!old.isEmpty()){if(old.equals(top) && !top.isEmpty())matches++;else if(!top.isEmpty())conflicts++;}
+                String method="up to eight analysed non-overlapping same-configuration windows, including windows with no candidate; exact leading-family match, not independent confidence";
+                m.add(new Measurement("modulation.repeatability.windows",history.size(),"count",null,method));
+                if(!top.isEmpty()) {
+                    m.add(new Measurement("modulation.repeatability.matches",matches,"count",null,method));
+                    m.add(new Measurement("modulation.repeatability.conflicts",conflicts,"count",null,method));
+                }
+                prepared=false;
+            }
+            return new Result(result.providerId(),result.status(),explanation,m,result.hypotheses());
         }
         @Override public Result combine(List<Result> evidence) {
             Double cv=value(evidence,"envelope.coefficient_of_variation"), coherence=value(evidence,"phase_increment.coherence"),
@@ -23,7 +63,7 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             boolean line = peak != null && peak >= 15 || p2 != null && p2 > 20 || p4 != null && p4 > 20 || p8 != null && p8 > 20
                     || transition2 || transition4 || transition8 || frequencyLevels;
             if(cv==null || coherence==null || !line)
-                return new Result(descriptor().id(),"INCONCLUSIVE","Insufficient compatible spectral and phase evidence; unavailable input is not refutation",List.of(),List.of());
+                return finish(new Result(descriptor().id(),"INCONCLUSIVE","Insufficient compatible spectral and phase evidence; unavailable input is not refutation",List.of(),List.of()),evidence);
             var h=new ArrayList<Hypothesis>();
             if(cv<.03 && coherence>.9999) {
                 h.add(new Hypothesis("CW","CANDIDATE","Strong peak with nearly constant amplitude and phase increment; narrow FM or other signals remain possible"));
@@ -103,7 +143,7 @@ public final class HypothesisFeatureFactory implements SignalFeatureFactory {
             if(!h.isEmpty() && h.getFirst().status().equals("ALTERNATIVE")) {
                 var first=h.getFirst();h.set(0,new Hypothesis(first.family(),"CANDIDATE",first.explanation()));
             }
-            return new Result(descriptor().id(),"CANDIDATE","Ordinal exploratory alternatives; correlated features are not independent and no probabilities are calibrated",List.of(),h);
+            return finish(new Result(descriptor().id(),"CANDIDATE","Ordinal exploratory alternatives; correlated features are not independent and no probabilities are calibrated",List.of(),h),evidence);
         }
         private Double value(List<Result> results,String id) {
             for(var result:results) {

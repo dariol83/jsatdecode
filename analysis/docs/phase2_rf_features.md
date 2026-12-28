@@ -175,8 +175,8 @@ The optional JSON RF evidence export is versioned, refuses overwrites, records
 channel/filter and window provenance, provider versions, measurements,
 uncertainty, methods, statuses and explanatory hypotheses. Absolute RF centre
 is marked unknown rather than inferred. Channel IQ export remains separate.
-This implementation is an initial Phase 2 slice: it does not yet meet all
-required Phase 2 functionality or qualification gates; see the phase report.
+These Phase 2 observations are exploratory and the qualification gates remain
+open; see the current qualification reports and measured limitations.
 
 Rate plots in Inspector may hold the last measured curve during a scheduled
 skip. A held plot is marked with its original input sample; it is cleared when
@@ -394,3 +394,36 @@ noise-dominated median, establish signal/noise separation, or rule out
 interference: in particular, a band-filling Gaussian signal can be statistically
 indistinguishable from stronger Gaussian noise. Real captures and target-hardware
 performance remain necessary to determine practical accuracy.
+
+### Activity, quality-aware hypotheses and evidence annotations
+
+The activity provider additionally reports `activity.possible_continuous` when
+64-sample block power is stable and adjacent complex-sample coherence exceeds
+0.6. This is a tentative sampled-window indication, not continuous occupancy;
+correlated noise, interference and modulation can also produce it. It reports
+`activity.possible_fades` for interior runs of at least two blocks below one
+quarter of the window's 80th-percentile block power, provided low blocks cover
+at most one quarter of the window. First fade start and last fade end have one
+block of time resolution. Gating, a burst boundary or other power changes can
+also fit; boundary-touching dips are not counted as complete fades. The existing
+burst threshold, event and sampled occupancy measurements remain separate.
+
+The modulation combiner retains up to eight analysed, non-overlapping windows
+of leading family names, including windows with no candidate. It publishes the
+number of observed windows, exact leading-family matches and conflicting leaders;
+these are not independent confidence scores. History resets on channel,
+generation, request, sample-rate or configuration changes and reversed sample
+or time order; an overlapping window is not added. Gaps between sampled
+windows are not observed and do not imply continuity. Same-window conditional
+noise/SNR, impulse and power-transient flags accompany the hypotheses as quality
+cautions; missing quality data is marked unavailable and does not disprove a
+family. Quality cautions do not automatically discard or reorder hypotheses.
+
+Inspector shows activity and modulation recurrence/quality summaries. The channel
+spectrum overlays the measured strongest peak and up to two selected broad
+sideband regions. Their labels include the feature snapshot's first input sample:
+the displayed channel spectrum is updated independently and need not represent
+the same sample window. A dotted marker in a correlation panel represents the
+observed rank-one autocorrelation candidate lag; the plotted correlation curve
+is a separate 32-point reduction and need not sample that peak exactly. Overlay
+state is cleared when current feature provenance is invalidated.

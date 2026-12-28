@@ -210,7 +210,7 @@ final class InspectorWindow extends JFrame {
         // Keep the channel plot visible at any window width: the panel keeps a
         // minimum width and scrolls horizontally when the sidebar is narrow.
         channelSpectrum.setMinimumSize(new Dimension(240, 190));
-        channelSpectrum.setToolTipText("Requested full passband around the channel centre. FFT resolution is set by the channel sample rate; levels are not calibrated dBm.");
+        channelSpectrum.setToolTipText("Requested full passband around the channel centre. Feature overlays may refer to a different sample window than the live spectrum; levels are not calibrated dBm.");
         channelInfo.add(channelTitle);
         channelInfo.add(channelOffset);
         channelInfo.add(channelPassband);
@@ -617,6 +617,7 @@ final class InspectorWindow extends JFrame {
                 || !value.rateSearch().equals(requestedRateSearch) || !value.providerBudget().equals(requestedProviderBudget))) value = null;
         if (value == displayedFeatures && (value != null || channelFeatures.getText().equals("Waiting for channel evidence"))) return;
         displayedFeatures = value;
+        channelSpectrum.regions(ChannelEvidenceRegions.of(value));
         frequencyDeviation.apply(value);
         rateEvidence.apply(value);
         rateCorrelation.apply(value);
@@ -628,6 +629,7 @@ final class InspectorWindow extends JFrame {
         text.append(ModulationHypothesisSummary.format(value)).append('\n');
         text.append(WideSidebandSummary.format(value)).append('\n');
         text.append(NoiseValiditySummary.format(value)).append('\n');
+        text.append(ActivitySummary.format(value)).append('\n');
         text.append(rateHypothesisSummary.update(value)).append('\n');
         text.append("Sample ").append(value.firstInputIndex()).append(" | ").append(value.sampleRate()).append(" sps\n");
         text.append("Rate search: ").append(value.rateSearch().minimumHz()).append("–")

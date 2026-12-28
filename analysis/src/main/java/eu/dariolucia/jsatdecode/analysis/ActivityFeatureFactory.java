@@ -7,7 +7,7 @@ import java.util.List;
 
 /** Short-window energy activity with a low-quantile local baseline. */
 public final class ActivityFeatureFactory implements SignalFeatureFactory {
-    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.3", SPI_VERSION,
+    @Override public Descriptor descriptor() { return new Descriptor("jsatdecode.rf.activity", "Energy activity", "1.4", SPI_VERSION,
             512, 8192, "Activity is sampled within one window, not continuous-time duty cycle"); }
     @Override public Analyser create() { return new ActivityAnalyser(); }
     private final class ActivityAnalyser implements Analyser {
@@ -81,7 +81,31 @@ public final class ActivityFeatureFactory implements SignalFeatureFactory {
         double[] sorted=energy.clone(); Arrays.sort(sorted); double baseline=sorted[blocks/5], max=sorted[blocks-1];
         var m=new ArrayList<Measurement>(); m.add(new Measurement("energy.baseline",baseline,"relative power",null,"20th percentile of 64-sample windows"));
         m.add(new Measurement("energy.maximum",max,"relative power",null,"maximum 64-sample mean power"));
-        if (!(max>0) || !(max>baseline*4)) return new Result(descriptor().id(),"INCONCLUSIVE","No contrast sufficient to distinguish bursts from continuous activity",m,List.of());
+        if (!(max>0)) return new Result(descriptor().id(),"INCONCLUSIVE","No measurable energy",m,List.of());
+        double upper=sorted[(blocks*4)/5];int lowBlocks=0,fadeCount=0,firstFade=-1,lastFade=-1;
+        for(int b=0;b<blocks;b++)if(energy[b]<upper*.25)lowBlocks++;
+        if(upper>0 && lowBlocks>0 && lowBlocks<=blocks/4) {
+            for(int b=1;b<blocks-1;) {
+                if(energy[b]>=upper*.25){b++;continue;}
+                int begin=b;while(b<blocks && energy[b]<upper*.25)b++;
+                if(b<blocks && b-begin>=2) {fadeCount++;if(firstFade<0)firstFade=begin;lastFade=b;}
+            }
+        }
+        String fadeMethod="interior runs of at least two 64-sample blocks below one quarter of 80th-percentile block power, at most one quarter of blocks low; gaps, gating and noise can also fit";
+        m.add(new Measurement("activity.possible_fades",fadeCount,"count",null,fadeMethod));
+        if(fadeCount>0) {
+            double res=64/x.sampleRate();
+            m.add(new Measurement("activity.first_fade_start",firstFade*res,"s",res,fadeMethod));
+            m.add(new Measurement("activity.last_fade_end",lastFade*res,"s",res,fadeMethod));
+        }
+        double pr=0,pi=0,power=0;
+        for(int i=start+1;i<x.size();i++){double a=x.i(i),b=x.q(i),c=x.i(i-1),d=x.q(i-1);pr+=a*c+b*d;pi+=b*c-a*d;power+=a*a+b*b;}
+        double coherence=power>0?Math.hypot(pr,pi)/power:0;
+        boolean steady=max<=baseline*4 && coherence>.6;
+        m.add(new Measurement("activity.possible_continuous",steady?1:0,"flag",null,
+                "stable block power and adjacent complex-sample coherence above 0.6; narrowband noise, interference and modulation can also fit; sampled window only"));
+        if (!(max>baseline*4)) return new Result(descriptor().id(),steady || fadeCount>0?"OBSERVED":"INCONCLUSIVE",
+                steady?"Possible continuously present coherent energy; not established occupancy":"No contrast sufficient to distinguish bursts from continuous activity",m,List.of());
         double on=Math.max(baseline*4,max*0.1), off=on*0.7; boolean active=false;
         int occupied=0,events=0,first=-1,last=-1,startBlock=-1,previousOnset=-1,partial=0;
         int[] durationHistogram=new int[4];

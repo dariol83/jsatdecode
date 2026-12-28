@@ -25,4 +25,14 @@ class ModulationHypothesisSummaryTest {
         assertTrue(ModulationHypothesisSummary.format(snapshot(unavailable)).contains("no candidate"));
         assertTrue(ModulationHypothesisSummary.format(null).contains("waiting"));
     }
+    @Test void presentsQualityAndRecurrence() {
+        var ms=List.of(new SignalFeatureFactory.Measurement("modulation.quality.assessed",1,"flag",null,"fixture"),
+                new SignalFeatureFactory.Measurement("modulation.quality.suspect",1,"flag",null,"fixture"),
+                new SignalFeatureFactory.Measurement("modulation.repeatability.windows",3,"count",null,"fixture"),
+                new SignalFeatureFactory.Measurement("modulation.repeatability.matches",2,"count",null,"fixture"),
+                new SignalFeatureFactory.Measurement("modulation.repeatability.conflicts",1,"count",null,"fixture"));
+        var r=new SignalFeatureFactory.Result("jsatdecode.rf.hypotheses","CANDIDATE","",ms,List.of(new SignalFeatureFactory.Hypothesis("CW","CANDIDATE","fixture")));
+        var text=ModulationHypothesisSummary.format(snapshot(r));assertTrue(text.contains("Data-quality cautions"));assertTrue(text.contains("2 of 3"));assertTrue(text.contains("1 conflicting"));
+    }
+
 }

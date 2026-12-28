@@ -11,6 +11,7 @@ class RateCorrelationPanelTest {
     @Test void paintsCompleteAndMissingCorrelation() throws Exception {
         var values=new ArrayList<SignalFeatureFactory.Measurement>();
         values.add(new SignalFeatureFactory.Measurement("phase_change_autocorrelation.plot.max_lag",511,"samples",1.0,"measured"));
+        values.add(new SignalFeatureFactory.Measurement("phase_change_autocorrelation.candidate.1",128,"Hz",1.0,"measured"));
         for(int i=0;i<32;i++)values.add(new SignalFeatureFactory.Measurement("phase_change_autocorrelation.plot.bin."+
                 String.format(Locale.ROOT,"%02d",i),Math.cos(i*.2),"ratio",null,"measured"));
         var result=new SignalFeatureFactory.Result("jsatdecode.rf.rate","OBSERVED","",values,List.of());
@@ -18,7 +19,7 @@ class RateCorrelationPanelTest {
         javax.swing.SwingUtilities.invokeAndWait(()-> {
             var panel=new RateCorrelationPanel();panel.setSize(300,140);
             var image=new java.awt.image.BufferedImage(300,140,java.awt.image.BufferedImage.TYPE_INT_RGB);
-            panel.apply(snapshot);panel.paint(image.getGraphics());panel.apply(null);panel.paint(image.getGraphics());
+            panel.apply(snapshot);assertEquals(64,panel.candidateLag());panel.paint(image.getGraphics());panel.apply(null);assertNull(panel.candidateLag());panel.paint(image.getGraphics());
         });
     }
     private static SignalFeatureFactory.Snapshot at(long channel,long generation,long index,long revision,SignalFeatureFactory.Result result) {

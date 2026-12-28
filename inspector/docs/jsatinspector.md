@@ -439,3 +439,9 @@ investigative indication, not proof of interference. Expand the measurement
 list for the numerical section spread, line offsets and temporal power ratio.
 A passed check does not establish a correct SNR or exclude overlap, particularly
 when a signal fills the analysis band.
+
+The channel evidence includes tentative steady-activity and fade indications,
+plus leading-modulation recurrence and data-quality cautions. The channel
+spectrum's peak and sideband-region labels show the feature sample index; the
+live spectrum frame can be newer. Dotted lines in correlation plots mark an
+observed candidate lag, even if it lies between the reduced display points.
