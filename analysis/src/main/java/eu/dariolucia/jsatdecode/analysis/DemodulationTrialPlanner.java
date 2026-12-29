@@ -15,7 +15,7 @@ public final class DemodulationTrialPlanner {
     public static List<Plan> plan(SignalFeatureFactory.Snapshot snapshot,Iterable<SignalDemodulatorFactory> providers) {
         var factories=new ArrayList<SignalDemodulatorFactory>();for(var p:providers){if(factories.size()==64)break;if(p.descriptor().spiVersion()==SignalDemodulatorFactory.SPI_VERSION)factories.add(p);}
         var rates=new ArrayList<Double>();var families=new ArrayList<Family>();Double carrier=null;
-        Double pmCarrier=null,pmSpacing=null,fskCenter=null,fskDeviation=null;
+        Double pmCarrier=null,pmSpacing=null,fskCenter=null,fskDeviation=null; boolean broadFsk=false;
         for(var r:snapshot.results()) {
             if(r.status().equals("SKIPPED") || r.status().equals("UNAVAILABLE") || r.status().equals("UNSUPPORTED") || r.status().equals("INSUFFICIENT"))continue;
             if(r.providerId().equals("jsatdecode.rf.spectrum") && r.status().equals("OBSERVED")) {
@@ -39,7 +39,8 @@ public final class DemodulationTrialPlanner {
                 if(m.id().equals("peak.offset"))carrier=m.value();
             }
             for(var h:r.hypotheses()) {if(h.status().equals("REJECTED") || h.status().equals("UNSUPPORTED") || h.status().equals("INSUFFICIENT"))continue; String f=h.family();
-                if(f.equals("Residual-carrier PCM/PSK/PM"))add(families,Family.RESIDUAL_CARRIER_PM);
+                if(f.equals("FSK/CPFSK/MSK/GMSK or FM/PM"))broadFsk=true;
+                else if(f.equals("Residual-carrier PCM/PSK/PM"))add(families,Family.RESIDUAL_CARRIER_PM);
                 else if(f.equals("BPSK"))add(families,Family.BPSK);
                 else if(f.equals("QPSK/OQPSK")){add(families,Family.QPSK);add(families,Family.OQPSK);}
                 else if(f.equals("8PSK"))add(families,Family.PSK8);
@@ -49,6 +50,7 @@ public final class DemodulationTrialPlanner {
                 else if(f.startsWith("QAM/ASK"))add(families,Family.QAM16);
             }
         }
+        if(broadFsk && fskCenter!=null && fskDeviation!=null)add(families,Family.FSK2);
         if(pmCarrier!=null && pmSpacing!=null && families.remove(Family.RESIDUAL_CARRIER_PM))families.addFirst(Family.RESIDUAL_CARRIER_PM);
         var out=new ArrayList<Plan>();double f=carrier==null?0:carrier;
         if(!Double.isFinite(f)||Math.abs(f)>=snapshot.sampleRate()/2)f=0;
@@ -77,14 +79,17 @@ public final class DemodulationTrialPlanner {
                     out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory offset-QPSK tracking; half-symbol Q alignment and initial timing/carrier remain tentative"));continue;
                 }
             }
-            if(family==Family.FSK2 && fskCenter!=null && fskDeviation!=null && period>=8 && period<=64
-                    && Math.abs(period-Math.rint(period))<1e-8 && fskDeviation>=rate*.02 && fskDeviation<=rate*2
+            double candidateDeviation=fskDeviation==null?0:fskDeviation/(family==Family.FSK4?3:1);
+            if((family==Family.FSK2 || family==Family.FSK4) && fskCenter!=null && fskDeviation!=null && period>=4 && period<=64
+                    && candidateDeviation>=rate*.02 && candidateDeviation<=rate*2
                     && Math.abs(fskCenter)+fskDeviation<snapshot.sampleRate()/2) {
                 SignalDemodulatorFactory selected=null;
-                for(var provider:factories)if(provider.descriptor().id().equals("jsatdecode.demod.noncoherent_fsk") && provider.descriptor().families().contains(family)){selected=provider;break;}
+                for(var provider:factories)if(provider.descriptor().id().equals("jsatdecode.demod.tracking_fsk") && provider.descriptor().families().contains(family)){selected=provider;break;}
+                if(selected==null && family==Family.FSK2 && period>=8 && Math.abs(period-Math.rint(period))<1e-8)
+                    for(var provider:factories)if(provider.descriptor().id().equals("jsatdecode.demod.noncoherent_fsk") && provider.descriptor().families().contains(family)){selected=provider;break;}
                 if(selected!=null) {
                     var cfg=new Configuration(family,snapshot.sampleRate(),rate,fskCenter,0,period/2,1,.5);
-                    out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory noncoherent FSK; frequency percentiles are priors and may include noise or interference",java.util.Map.of("deviation_hz",fskDeviation)));continue;
+                    out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory noncoherent FSK; frequency percentiles are priors and may include noise or interference",java.util.Map.of("deviation_hz",candidateDeviation)));continue;
                 }
             }
             String preferred=psk && period>=2 && period<=64 && Math.abs(period-Math.rint(period))<1e-8?"jsatdecode.demod.timing_psk":
@@ -95,6 +100,22 @@ public final class DemodulationTrialPlanner {
             if(selected==null)continue;
             var cfg=new Configuration(family,snapshot.sampleRate(),rate,f,0,period/2,1,.5);
             out.add(new Plan(selected.descriptor().id(),cfg,"Exploratory same-window rate and family; peak is only a carrier prior; amplitude and timing are defaults, not lock or validation"));
+        }
+        // A Gaussian pulse is an explicit competing hypothesis, not a
+        // conclusion from frequency percentiles. Keep the four-trial budget.
+        for(var plan:List.copyOf(out)) {
+            if(out.size()>=4)break;
+            if(plan.providerId().equals("jsatdecode.demod.tracking_fsk") && plan.configuration().family()==Family.FSK2) {
+                var parameters=new java.util.HashMap<>(plan.parameters());parameters.put("gaussian_bt",.3);
+                out.add(new Plan(plan.providerId(),plan.configuration(),"Alternative Gaussian BT=0.3 prior; pulse shape and modulation index are not established",parameters));
+                double rate=plan.configuration().symbolRate(),nominal=rate/4,measured=plan.parameters().get("deviation_hz");
+                boolean supported=factories.stream().anyMatch(provider->provider.descriptor().id().equals(plan.providerId()) && provider.descriptor().families().contains(Family.GMSK));
+                if(out.size()<4 && supported && Math.abs(measured-nominal)<=nominal*.4) {
+                    var original=plan.configuration();
+                    var gmsk=new Configuration(Family.GMSK,original.sampleRate(),rate,original.carrierOffsetHz(),original.phaseRadians(),original.timingOffsetSamples(),original.amplitude(),original.ookThreshold());
+                    out.add(new Plan(plan.providerId(),gmsk,"Exploratory h=0.5 GMSK alternative with BT=0.3; percentile-derived deviation is only compatible evidence",java.util.Map.of("gaussian_bt",.3,"deviation_hz",nominal)));
+                }
+            }
         }
         // Preserve the family/rate-first budget, then spend any spare slots on
         // simultaneous tracking alongside the integer-grid acquisition trial.

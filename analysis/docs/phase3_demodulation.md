@@ -634,3 +634,86 @@ The existing sustained scanner-load fixture reported 1,809 CF32 analysis drops
 out of 4,096 offers in that full run; it did not exercise the new live trial
 stream and is not a measurement of its capacity. Live-resource qualification
 and capture-based comparisons therefore remain open.
+
+## FSK, GFSK and GMSK tracking continuation
+
+`jsatdecode.demod.tracking_fsk` adds a separate streaming noncoherent recovery
+provider; the earlier integer-grid provider remains available. It supports
+binary CPFSK and rectangular MSK, Gaussian binary CPFSK (FSK2 plus a nonzero
+`gaussian_bt`), GMSK with h=0.5, and rectangular 4-FSK. GMSK requires deviation
+`symbol_rate / 4`; other values and Gaussian 4-FSK are explicitly unsupported.
+The parameters are `deviation_hz` (zero defaults to symbol rate / 4) and
+`gaussian_bt` (zero means rectangular; nonzero 0.2–2 is accepted). GMSK
+requires a nonzero BT. Assisted settings also expose timing phase gain,
+timing rate gain and frequency tracking gain; zero disables that correction.
+Supported input timing is 4–64 channel samples/symbol, including fractional values. These are implementation bounds, not a fully
+qualified operating envelope or an automatic BT estimate.
+
+The chain uses a phase-increment frequency discriminator, an optional
+Gaussian receive filter derived from BT, interpolated Gardner timing and
+bounded decision-directed frequency-centre tracking. Narrow BT timing is
+measured on a short discriminator average aligned with the Gaussian receive
+filter, rather than on the more heavily smoothed detector input. Binary
+Gaussian candidates use a bounded 16-state, five-symbol-response max-log
+sequence detector with 32-symbol traceback. This is a reduced-memory
+noncoherent detector on frequency observations, not an optimal coherent CPM
+receiver. Its frequency loop is constrained to ±0.75 nominal deviation around
+the supplied initial centre; frequency or clock errors outside its capture
+range, long unbalanced runs and incorrect shape/deviation assumptions may
+prevent convergence.
+
+Output `I` is discriminator frequency divided by nominal deviation and `Q` is
+zero. Binary soft values are uncalibrated signed metrics, positive for the
+negative-frequency bit; rectangular 4-FSK maps levels -3, -1, +1, +3 to 00,
+01, 11, 10. Symbol source positions refer to the recovered symbol centre with
+receive-filter and discriminator delay removed; the API's channel-filter delay
+must still be subtracted separately. Gaussian decisions arrive 32 symbols later
+than those source positions. The provider reports estimates and tentative
+status, never a calibrated carrier or timing lock. It withholds bits for a
+constant carrier lacking positive and negative frequency evidence, returns
+`INSUFFICIENT` for near-zero input, rejects overlapping blocks, and resets its
+filters, timing, frequency estimates and trellis on gaps, transient samples or
+generation changes.
+
+The automatic planner uses measured phase-increment frequency percentiles as
+centre and deviation priors, chooses the tracking provider for eligible binary
+and 4-level FSK, and can schedule a BT=0.3 Gaussian alternative. A GMSK
+alternative is constructed when measured deviation is roughly compatible with
+h=0.5. These are bounded competing hypotheses, not a determination that the
+signal has a particular shaping, BT or modulation index. Gaussian 4-FSK,
+BT below 0.2, calibrated lock reporting, continuous soft export and blind
+pulse-shape estimation remain unsupported.
+
+Independent continuous-phase synthetic transmitters used random binary or
+4-level data, 8,192 samples/s, approximately 512 symbols/s, fractional clock
+periods of 15.990 and 16.010 samples, carrier offsets of -13 to +13 Hz, a 3 Hz
+frequency drift, and independent Gaussian IQ noise. After a fixed 2,500-symbol
+settling exclusion, rectangular binary FSK and MSK, GFSK BT=0.35 and GMSK
+BT=0.2/0.3/0.5 each scored 12,000 bits with zero errors and zero source-index
+slips at noise standard deviation 0.01 per component. Rectangular 4-FSK
+scored 21,000 bits with zero errors at standard deviation 0.005. For GMSK
+BT=0.3 at standard deviation 0.08 (approximately 18.9 dB input SNR), two
+independent fixed seeds each scored 12,000 bits with zero errors and no slips;
+the predeclared threshold was <=1% BER and no slips. The tests also compare
+one-block and irregular partition output, gap reset against a fresh trial,
+zero/carrier-only input, and automatic-prior construction. A conjugated GMSK
+fixture at 0.37 amplitude also recovered more than 10,000 bits without errors
+after explicitly applying one global polarity inversion.
+
+**Known limitation:** the same predeclared noisy criterion failed for GMSK
+BT=0.2: seed 441 produced 122 errors and 21 source-index slips in 11,981 scored
+bits; seed 442 produced 236 errors and 30 slips in 11,980 scored bits. These
+cases remain diagnostic tests, not passing qualification results. No general
+claim is made for weaker signals, arbitrary BT, carrier/clock capture ranges,
+bursts, interferers, clock wander, hardware or real recordings. Independent
+receiver comparisons and the full FSK portions of the Phase 3 quality gates
+remain open.
+
+Verification: the JDK 25 full Maven reactor package passed during development;
+a subsequent focused analysis run covers the final narrow-BT timing average,
+configurable loop gains and added source-position checks. Four graphical desktop
+tests and one HackRF native-test-double test were skipped. The existing
+sustained scanner fixture ran concurrently with other test work and reported
+3,356/4,096 CF32 and 2,293/4,096 CS16 analysis drops; it did not activate this
+FSK provider. These numbers do not characterize FSK trial throughput, and
+sustained live operation with competing trials remains unqualified.
