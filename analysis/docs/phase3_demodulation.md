@@ -489,3 +489,69 @@ full run (and 3,256 in the focused rerun), while the corresponding full-run
 CS16 case reported none. These fixtures passed their existing checks and did
 not enable the assisted PM trial; their variable losses do not quantify the
 new trial's cost, but reinforce the need for live throughput qualification.
+
+## Residual-carrier PM symbol-timing tracking continuation
+
+`jsatdecode.demod.residual_pm_timing_bpsk` is a separately selectable assisted
+snapshot or live trial. It retains the preceding residual-carrier PLL and
+BPSK subcarrier phase/frequency tracker, and adds a fractional symbol-timing
+loop. The user still supplies approximate carrier and subcarrier frequencies,
+initial phases, nominal symbol rate and initial symbol-centre timing. The
+nominal channel samples per symbol must be an integer from 8 through 64; the
+tracked period may vary continuously around that nominal value. The existing
+fixed-timing providers remain unchanged and selectable.
+
+The provider translates the recovered PM phase to complex subcarrier baseband.
+It evaluates rectangular matched sums at the current, early and late symbol
+centres, using interpolation and an energy-normalised Gardner-style timing
+error. The timing update uses proportional gain 0.04 channel-samples per
+symbol, integral gain 0.0001 channel-samples per symbol, and a period clamp of
+±2% around the configured nominal period. The last uncalibrated timing error
+and current period are reported in the explanation; they are not lock or
+quality measurements. Carrier, subcarrier and timing state persist across
+contiguous blocks and reset at gaps, transients, invalid input, explicit reset
+or channel-format changes. Output coordinates represent nominal source symbol
+centres with the channel FIR delay separately reported. The late timing
+measurement and interpolation require approximately one symbol of subsequent
+channel samples before a decision can be emitted. An all-zero input block
+produces no symbols and resets the trial; noise-only input can still produce
+tentative output.
+
+A deterministic transmitter generated 320,000 complex samples of residual
+carrier PM with random rectangular BPSK symbols, 0.8 rad PM index, 0.35 rad
+initial carrier phase, +1 Hz carrier offset, nominal 1,024 Hz subcarrier with
+−0.4/+0.4 Hz offset and 0.7 rad initial subcarrier phase. Nominal sampling was
+8,192 samples/s and 512 symbols/s; the actual symbol periods were 15.984 and
+16.016 samples. The initial symbol boundary was fractional. For every one of
+the eight combinations of actual period, subcarrier offset and either no noise
+or independent Gaussian I/Q noise with standard deviation 0.05 (about 23 dB
+complex-input SNR), the first 3,000 symbols were excluded for settling. Each
+case then scored 16,979 or 17,019 known-truth symbols with zero bit errors and
+zero symbol slips after one global polarity choice. Mean absolute symbol-centre
+error was between 0.0030 and 0.0036 symbol in these cases. The predeclared
+acceptance was over 16,000 scored symbols, no slips, fewer than 1% bit errors
+and mean timing error below 0.2 symbol. The results exclude the acquisition
+interval and finite tail that cannot yet be emitted.
+
+Further synthetic checks cover the 8 and 64 samples/symbol boundaries,
+60,000 samples in one block versus six partitions, gap reset, all-zero and
+non-finite input, unsupported rates, large source indices and channel filter
+delay metadata. A noise-only fixture verifies that output remains tentative
+and does not claim lock. A maximum-size 65,536-sample block is also exercised through
+the bounded assisted live runner, and Inspector's service path selects and
+streams this provider without requiring a feature snapshot. These are narrow
+assisted tests, not a validated tracking or acquisition envelope. Low-SNR,
+weak-carrier, burst/fade/interference, shaped pulses, varying loop settings,
+independent-receiver comparisons, real captures, GUI interaction and sustained
+live-resource qualification remain open. No carrier/timing/frame lock, line
+code, FEC or protocol identification is asserted.
+
+Verification: the JDK 25 full Maven reactor `package` build passed, including
+analysis, Inspector, mission decoders, integration tests and deployment. Four
+graphical-desktop tests and one HackRF native-test-double test were skipped. A
+subsequent focused analysis run includes the noise-only no-lock-claim check.
+The existing sustained-default-load scanner fixture reported 2,349 dropped
+CF32 analysis blocks out of 4,096 offers and two dropped CS16 blocks in the
+full run; it passed its existing checks and did not enable this PM timing
+trial. These environment-dependent losses do not quantify the new trial's
+cost, but live throughput and continuity remain unqualified.

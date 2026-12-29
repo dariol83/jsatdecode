@@ -6,3 +6,4 @@ eu.dariolucia.jsatdecode.analysis.GardnerPskDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.GardnerCostasPskDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.ResidualCarrierPmDemodulatorFactory
 eu.dariolucia.jsatdecode.analysis.ResidualCarrierPmTrackingDemodulatorFactory
+eu.dariolucia.jsatdecode.analysis.ResidualCarrierPmTimingDemodulatorFactory
