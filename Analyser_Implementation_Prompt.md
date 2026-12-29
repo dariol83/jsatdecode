@@ -1,12 +1,19 @@
 # JSatInspector — Signal Discovery & Analysis Framework
 
+> **Project decision, 2026-12-29:** Analyser development has been discontinued.
+> The `analyser` branch is retained for reference, and no further work is
+> planned unless explicitly requested. The implementation instructions and
+> phase gates below are historical and do not authorize continued work. See
+> the [analysis README](analysis/README.md) and
+> [qualification test record](QUALIFICATION_TESTS.md).
+
 ## Incremental implementation prompt for an agentic coding environment
 
 **Target:** `dariol83/jsatdecode` — JSatInspector and reusable analysis modules  
 **Scope:** Phases 1–5, from live signal detection to evidence-supported protocol and channel-coding identification  
 **Platform:** Java 25+, Maven, JPMS and classpath compatibility (retain the existing Windows/Linux launch and deployment model)  
 **Design type:** optional, source-independent, extensible, resource-bounded signal investigation framework  
-**Status:** implementation specification, not a claim that the proposed analysis algorithms already exist or have been benchmarked
+**Status:** historical implementation specification; the proposed algorithms and gates are not claims of completed or qualified work
 
 ---
 

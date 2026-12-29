@@ -1,5 +1,29 @@
 # Qualification test record
 
+## 2026-12-29: analyser development discontinued
+
+The project owner decided to discontinue analyser development and retain the
+`analyser` branch for reference. The current results do not provide enough
+value or reliability to justify further work at this stage. No further
+analyser work is planned unless explicitly requested. Earlier phase plans and
+outstanding gates remain a historical record, not a commitment to continue.
+
+The decision followed an exploratory investigation at revision `3b917ac` of
+a CryoSat-2 I/Q recording sampled at 500 ksample/s. With a 300 kHz channel and
+automatic rate search, 25 selected 8,192-sample windows were passed through
+the feature analyser and automatic trial planner. Seven windows included a
+residual-carrier PCM/PSK/PM alternative; none produced an automatic PM trial.
+For example, at 221 seconds the planner received a 125 kHz rate candidate and
+a roughly 58 kHz broad-sideband centroid spacing, rather than the documented
+16 kbit/s data rate and 64 kHz subcarrier. In a separate experiment, the
+default 10 kHz channel excluded the subcarrier sidebands.
+
+These are limited observations from one recording and selected windows, not a
+statistical assessment or a completed qualification gate. The original
+Inspector session's channel settings are unknown; the capture and diagnostic
+programs are not included in the repository. No implementation or test-suite
+run was performed for this documentation decision.
+
 ## 2026-12-26: Phase 2 continuation
 
 See [`qualification/signal-analysis/PHASE2_CONTINUATION_20261226.md`](qualification/signal-analysis/PHASE2_CONTINUATION_20261226.md)

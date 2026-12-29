@@ -1,4 +1,17 @@
-# Signal analysis (work in progress)
+# Signal analysis (experimental; development discontinued)
+
+**Project decision, 2026-12-29:** Development of the analyser has been
+discontinued. The `analyser` branch will be retained in the repository for
+reference, and no further work is planned unless explicitly requested. This
+decision supersedes the earlier implementation plans and forward-looking
+statements in the documentation. The existing analysis and demodulation
+results remain exploratory and are not qualified as reliable signal
+identification or decoding.
+
+The decision follows concerns about the value and reliability of the current
+results, including an investigation of a CryoSat-2 recording. The limited
+observations and their scope are recorded in the
+[qualification test record](../QUALIFICATION_TESTS.md).
 
 This headless module provides a periodogram, spectral detector and tracker,
 bounded scanner ingress, and independently selected channel extractors. It
