@@ -56,6 +56,40 @@ class StandardScannerFactoryTest {
         }
     }
 
+    @Test void streamedBlocksPreserveContinuityAndReportOverflow() {
+        int size=4096, rate=8192;
+        var settings=new SignalScannerFactory.ScannerSettings(size,size,25,1,1,1,16);
+        try(var session=new StandardScannerFactory().open(rate,settings)) {
+            session.setScanning(false);
+            long id=session.openChannel(new SignalScannerFactory.ChannelRequest(1000,600,4,127,1024));
+            try(var stream=session.subscribeChannel(id)) {
+                assertThrows(IllegalStateException.class,()->session.subscribeChannel(id));
+                assertTrue(session.offer(noisyTone(size,rate,0,1000,501)));
+                assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(session.load().processedBlocks()<1 && session.failure()==null)Thread.sleep(2);});
+                var first=stream.poll();assertNotNull(first);assertEquals(1024,first.size());
+                assertEquals(0,first.firstInputIndex());assertEquals(0,first.timestampNanos());
+                assertEquals(2048,first.sampleRate());assertEquals(4,first.decimation());
+                var history=session.channelData(id);assertEquals(history.generation(),first.generation());
+                assertEquals(history.i(1000),first.i(1000),1e-6);
+                for(int n=1;n<=20;n++) {
+                    assertTrue(session.offer(noisyTone(size,rate,(long)n*size,1000,501+n)));
+                    final int expected=n+1;
+                    assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(session.load().processedBlocks()<expected && session.failure()==null)Thread.sleep(1);});
+                }
+                assertNull(session.failure());assertEquals(4,stream.droppedBlocks());
+                int received=0;while(stream.poll()!=null)received++;assertEquals(16,received);
+                assertTrue(session.offer(noisyTone(size,rate,21L*size,1000,600)));
+                assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(session.load().processedBlocks()<22 && session.failure()==null)Thread.sleep(1);});
+                var resumed=stream.poll();assertNotNull(resumed);assertEquals(21L*size,resumed.firstInputIndex());
+                assertTrue(session.retuneChannel(id,-1000));
+                assertTrue(session.offer(noisyTone(size,rate,22L*size,-1000,601)));
+                assertTimeoutPreemptively(Duration.ofSeconds(5),()->{while(session.load().processedBlocks()<23 && session.failure()==null)Thread.sleep(1);});
+                var retuned=stream.poll();assertNotNull(retuned);assertTrue(retuned.generation()>first.generation());
+                assertTrue(session.closeChannel(id));assertTrue(stream.isClosed());assertNull(stream.poll());
+            }
+        }
+    }
+
     private static ComplexSampleBlock noisyTone(int size, int rate, long first, int frequency, long seed) {
         float[] iq = new float[size * 2];
         var random = new Random(seed);

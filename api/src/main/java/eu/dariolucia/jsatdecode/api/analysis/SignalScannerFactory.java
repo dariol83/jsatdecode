@@ -169,6 +169,9 @@ public interface SignalScannerFactory {
         default List<ChannelStatus> channels() { return List.of(); }
         /** Copies retained IQ for explicit inspection/export; invoked on a management thread. */
         default ChannelData channelData(long id) { throw new UnsupportedOperationException("Channel extraction unavailable"); }
+        /** Subscribes to a bounded, independently owned stream of extracted blocks. The caller must close it.
+         * Providers may explicitly decline; queue overflow drops blocks and preserves source indices. */
+        default ChannelStream subscribeChannel(long id) { throw new UnsupportedOperationException("Channel streaming unavailable"); }
         /**
          * Selects one channel for a bounded spectrum preview, or -1 to stop it.
          * This call must not wait for the worker. Providers without previews may
@@ -295,6 +298,16 @@ public interface SignalScannerFactory {
         /** Detection fraction over valid sampled scanner windows; null when unavailable.
          * This is not a continuous-time duty cycle. */
         public Double sampledOccupancy() { return observedWindows == 0 ? null : (double) occupiedWindows / observedWindows; }
+    }
+
+    /** Nonblocking bounded channel subscription. Input/queue drops must be handled as gaps by consumers. */
+    interface ChannelStream extends AutoCloseable {
+        ChannelData poll();
+        long droppedBlocks();
+        /** Optional stream-local failure; a failed subscriber must not stop acquisition. */
+        default Throwable failure() { return null; }
+        boolean isClosed();
+        @Override void close();
     }
 
     /** Independently owned channel IQ and source-index mapping. */

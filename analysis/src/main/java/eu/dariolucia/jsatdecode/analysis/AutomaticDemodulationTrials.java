@@ -20,7 +20,7 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
     private final Map<String, SignalDemodulatorFactory> byId = new LinkedHashMap<>();
     private final Map<DemodulationTrialPlanner.Plan, Integer> attempts = new HashMap<>();
     private final Map<Long, Trial> active = new LinkedHashMap<>();
-    private static final class Quality { long count; double energy; }
+    private static final class Quality { long count; double energy; DecisionAxisQuality axes=new DecisionAxisQuality(); Double dispersion; }
     private final Map<Long, Quality> quality = new HashMap<>();
     private final DemodulationTrialRunner runner;
     private long generation = -1, lastSnapshot = -1, revision = -1;
@@ -66,7 +66,8 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
             if (count >= 2) continue;
             attempts.put(plan, count + 1);
             try {
-                long id = runner.add(byId.get(plan.providerId()), plan.configuration());
+                long id = plan.parameters().isEmpty()?runner.add(byId.get(plan.providerId()),plan.configuration()):
+                        runner.add(byId.get(plan.providerId()),plan.configuration(),plan.parameters());
                 active.put(id, new Trial(id, plan));
                 quality.put(id, new Quality());
             } catch (RuntimeException ex) {
@@ -92,17 +93,17 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
         if (event != null && event.failure() == null && event.output() != null) {
             var q = quality.get(event.trialId());
             if (q != null) {
-                if (event.output().reset()) { q.count = 0; q.energy = 0; }
+                if (event.output().reset()) { q.count = 0; q.energy = 0; q.axes=new DecisionAxisQuality(); q.dispersion=null; }
                 for (var symbol : event.output().symbols()) {
                     q.energy += symbol.i()*symbol.i() + symbol.q()*symbol.q();
-                    q.count++;
+                    q.count++; q.axes.add(event.output().family(),symbol);
                 }
                 if (q.count >= 4096 && q.energy / q.count < 1e-12) {
                     active.remove(event.trialId()); quality.remove(event.trialId()); runner.cancel(event.trialId());
                     return new DemodulationTrialRunner.Event(event.trialId(), event.generation(), event.firstInputIndex(), event.output(),
                             "Pruned after 4096 symbols with negligible normalised energy; inconclusive, possible fade");
                 }
-                if (q.count >= 4096) { q.count = 0; q.energy = 0; }
+                if (q.count >= 4096) { q.dispersion=q.axes.dispersion(); q.count = 0; q.energy = 0; q.axes=new DecisionAxisQuality(); }
             }
         }
         if (event != null && (event.failure() != null || event.output() != null && (event.output().status().equals("UNSUPPORTED") || event.output().status().equals("INVALID")))) {
@@ -112,6 +113,13 @@ public final class AutomaticDemodulationTrials implements AutoCloseable {
     }
     public List<ConstructionFailure> constructionFailures() { ensureOpen(); return constructionFailures; }
     public List<Trial> trials() { ensureOpen(); return List.copyOf(active.values()); }
+    /** Most recent decision-axis dispersion per eligible trial, based on at least 4096 symbols.
+     * This is a relative constellation fit, not a lock or signal-identification decision. */
+    public Map<Long,Double> decisionAxisDispersion() {
+        ensureOpen();var result=new LinkedHashMap<Long,Double>();
+        for(var entry:quality.entrySet())if(entry.getValue().dispersion!=null)result.put(entry.getKey(),entry.getValue().dispersion);
+        return Map.copyOf(result);
+    }
     public long droppedInputBlocks() { return runner.droppedInputBlocks(); }
     public long droppedResults() { return runner.droppedResults(); }
     private void ensureOpen() { if (closed) throw new IllegalStateException("Controller closed"); }

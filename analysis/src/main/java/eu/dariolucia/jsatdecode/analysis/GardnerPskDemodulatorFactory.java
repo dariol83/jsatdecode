@@ -8,11 +8,11 @@ import java.util.List;
 /** Experimental fractional Gardner timing loop with an assisted fixed carrier. */
 public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFactory {
     private static final String ID = "jsatdecode.demod.gardner_psk";
-    @Override public Descriptor descriptor() { return new Descriptor(ID, "0.1", SPI_VERSION, List.of(Family.BPSK, Family.QPSK),
+    @Override public Descriptor descriptor() { return new Descriptor(ID, "0.1", SPI_VERSION, List.of(Family.BPSK, Family.QPSK, Family.OQPSK),
             "Gardner fractional timing tracking, fixed assisted carrier; no lock assessment or matched filter"); }
     @Override public Trial create(Configuration c) { return create(c, false); }
     static Trial create(Configuration c, boolean carrierTracking) {
-        if (c.family()!=Family.BPSK && c.family()!=Family.QPSK) throw new UnsupportedOperationException("BPSK/QPSK only");
+        if (c.family()!=Family.BPSK && c.family()!=Family.QPSK && c.family()!=Family.OQPSK) throw new UnsupportedOperationException("BPSK/QPSK/OQPSK only");
         double p=c.sampleRate()/c.symbolRate();
         if (p<4 || p>64) throw new UnsupportedOperationException("Requires 4–64 channel samples per symbol");
         return new Worker(c,p,carrierTracking);
@@ -44,16 +44,17 @@ public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFact
                 double x=(i*co+q*si)/c.amplitude(),y=(q*co-i*si)/c.amplitude();
                 if(!Double.isFinite(x)||!Double.isFinite(y)){reset();return result(d,"INVALID","Non-finite IQ",true,List.of());}
                 re[(int)(ordinal&255)]=x; im[(int)(ordinal&255)]=y;
-                if(next+nominal/2+1<=ordinal){
-                    double xi=interp(re,next),xq=interp(im,next),ei=interp(re,next-nominal/2),eq=interp(im,next-nominal/2);
-                    double li=interp(re,next+nominal/2),lq=interp(im,next+nominal/2);
+                boolean offset=c.family()==Family.OQPSK;
+                if(next+(offset?nominal:nominal/2)+1<=ordinal){
+                    double xi=interp(re,next),xq=interp(im,next+(offset?nominal/2:0)),ei=interp(re,next-nominal/2),eq=interp(im,next-(offset?0:nominal/2));
+                    double li=interp(re,next+nominal/2),lq=interp(im,next+(offset?nominal:nominal/2));
                     double energy=xi*xi+xq*xq+ei*ei+eq*eq+li*li+lq*lq;
                     if(!Double.isFinite(energy)){reset();return result(d,"INVALID","Timing detector energy overflow",true,List.of());}
                     double err=energy>1e-12 ? 3*(xi*(li-ei)+xq*(lq-eq))/energy : 0;
                     err=Math.max(-1,Math.min(1,err));
                     double position=next*decimation; long whole=(long)Math.floor(position);
                     long index=Math.addExact(origin,whole);
-                    out.add(new Symbol(index,position-whole,xi,xq,xi,c.family()==Family.QPSK?xq:null));
+                    out.add(new Symbol(index,position-whole,xi,xq,xi,c.family()!=Family.BPSK?xq:null));
                     period=Math.max(nominal*.98,Math.min(nominal*1.02,period+.0001*err));
                     next+=period+.04*err;
                 }
@@ -61,8 +62,10 @@ public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFact
                 if(carrierTracking) {
                     double magnitude=Math.hypot(x,y);
                     if(magnitude>1e-12 && Double.isFinite(magnitude)) {
+                        double loopI=x;
+                        if(c.family()==Family.OQPSK && ordinal>=nominal/2+1) loopI=interp(re,ordinal-nominal/2);
                         double error=c.family()==Family.BPSK?Math.signum(x)*y/magnitude:
-                                (Math.signum(x)*y-Math.signum(y)*x)/magnitude;
+                                (Math.signum(loopI)*y-Math.signum(y)*loopI)/Math.max(1e-12,Math.hypot(loopI,y));
                         error=Math.max(-1,Math.min(1,error));
                         fineFrequency=Math.max(-.05,Math.min(.05,fineFrequency+.000025*error));
                         correction=.01*error;
@@ -70,7 +73,7 @@ public final class GardnerPskDemodulatorFactory implements SignalDemodulatorFact
                 }
                 ordinal++;phase=Math.IEEEremainder(phase+step+fineFrequency+correction,2*Math.PI);
             }
-            return result(d,out.isEmpty()?"ACQUIRING":"TENTATIVE","Fractional Gardner timing, estimated period "+period+" samples; "+(carrierTracking?"carrier correction "+(fineFrequency*c.sampleRate()/(2*Math.PI))+" Hz":"fixed carrier")+"; no lock assessment",discontinuity,out);
+            return result(d,out.isEmpty()?"ACQUIRING":"TENTATIVE","Fractional Gardner timing"+(c.family()==Family.OQPSK?" with Q delayed half a symbol":"")+", estimated period "+period+" samples; "+(carrierTracking?"carrier correction "+(fineFrequency*c.sampleRate()/(2*Math.PI))+" Hz":"fixed carrier")+"; no lock assessment",discontinuity,out);
         }
     }
 }

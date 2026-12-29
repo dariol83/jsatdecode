@@ -43,6 +43,7 @@ public final class ScannerIngress implements AutoCloseable {
     private final AtomicReference<ScanMode> scanMode = new AtomicReference<>(new ScanMode(true, 0));
     private final AtomicReference<List<ChannelBank.Status>> channelStatuses = new AtomicReference<>(List.of());
     private final AtomicLong monitoredChannel = new AtomicLong(-1);
+    private final AtomicReference<Subscription> subscription = new AtomicReference<>();
     private final AtomicReference<RateConfiguration> rateConfiguration = new AtomicReference<>(
             new RateConfiguration(eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.RateSearch.automatic(), eu.dariolucia.jsatdecode.api.analysis.SignalFeatureFactory.ProviderBudget.defaults(), 0));
     private final AtomicReference<SignalScannerFactory.ChannelSpectrum> channelSpectrum = new AtomicReference<>();
@@ -158,7 +159,11 @@ public final class ScannerIngress implements AutoCloseable {
         return command(bank -> bank.add(config, candidateId, holdWindows), bank -> bank::remove);
     }
     /** Removes a channel on the worker; called by a management thread. */
-    public boolean closeChannel(long id) { return command(bank -> bank.remove(id), ignored -> value -> { }); }
+    public boolean closeChannel(long id) {
+        boolean removed=command(bank -> bank.remove(id), ignored -> value -> { });
+        var current=subscription.get();if(removed && current!=null && current.channelId==id)current.close();
+        return removed;
+    }
     /** Resets one channel on the worker; called by a management thread. */
     public boolean resetChannel(long id) { return command(bank -> bank.resetChannel(id), ignored -> value -> { }); }
     /** Retunes one channel on the worker; called by a management thread. */
@@ -168,6 +173,41 @@ public final class ScannerIngress implements AutoCloseable {
     public List<ChannelBank.Status> channels() { return channelStatuses.get(); }
     /** Copies retained IQ on the worker; called by a management thread. */
     public ChannelBank.Window channelHistory(long id) { return command(bank -> bank.history(id), ignored -> value -> { }); }
+    /** Opens the single bounded extracted-block subscription for this scanner. */
+    public SignalScannerFactory.ChannelStream subscribeChannel(long id) {
+        if(closed)throw new IllegalStateException("Scanner stopped");
+        if(channelStatuses.get().stream().noneMatch(s->s.id()==id))throw new IllegalArgumentException("Channel no longer exists");
+        var next=new Subscription(id);
+        if(!subscription.compareAndSet(null,next))throw new IllegalStateException("Channel stream already subscribed");
+        if(closed || channelStatuses.get().stream().noneMatch(s->s.id()==id)){next.close();throw new IllegalStateException("Scanner stopped or channel no longer exists");}
+        return next;
+    }
+    private final class Subscription implements SignalScannerFactory.ChannelStream,ChannelBank.OutputSink {
+        final long channelId;final ArrayBlockingQueue<SignalScannerFactory.ChannelData> blocks=new ArrayBlockingQueue<>(16);
+        final AtomicLong drops=new AtomicLong();final java.util.concurrent.atomic.AtomicBoolean stopped=new java.util.concurrent.atomic.AtomicBoolean();volatile Throwable failure;
+        Subscription(long channelId){this.channelId=channelId;}
+        @Override public boolean accepts(long id){return id==channelId && !stopped.get();}
+        @Override public void accept(long id,ChannelExtractor.Block block,long generation,long timestamp) {
+            if(id!=channelId || stopped.get())return;
+            for(int start=0;start<block.size();start+=65536){
+                int size=Math.min(65536,block.size()-start);
+                if(stopped.get())return;
+                if(blocks.remainingCapacity()==0){drops.incrementAndGet();continue;}
+                float[] iq=new float[size*2];for(int i=0;i<size;i++){iq[2*i]=block.i(start+i);iq[2*i+1]=block.q(start+i);}
+                long first=Math.addExact(block.firstInputIndex(),Math.multiplyExact((long)start,block.decimation()));
+                long time=Math.addExact(timestamp,Math.round(start*1e9/block.sampleRate()));
+                var data=new SignalScannerFactory.ChannelData(iq,first,time,generation,block.sampleRate(),block.decimation(),block.groupDelayInputSamples(),Math.min(size,Math.max(0,block.transientSamples()-start)));
+                if(!blocks.offer(data))drops.incrementAndGet();
+                if(stopped.get())blocks.clear();
+            }
+        }
+        @Override public SignalScannerFactory.ChannelData poll(){return stopped.get()?null:blocks.poll();}
+        @Override public long droppedBlocks(){return drops.get();}
+        @Override public Throwable failure(){return failure;}
+        @Override public void failure(RuntimeException cause){failure=cause;close();}
+        @Override public boolean isClosed(){return stopped.get();}
+        @Override public void close(){if(stopped.compareAndSet(false,true)){subscription.compareAndSet(this,null);blocks.clear();}}
+    }
     /** Selects a single channel for worker-owned spectrum preview without waiting. */
     public void monitorChannel(long id) {
         if (id == 0 || id < -1) throw new IllegalArgumentException("Invalid channel ID");
@@ -271,6 +311,7 @@ public final class ScannerIngress implements AutoCloseable {
                 while ((command = commands.poll()) != null)
                     command.result.completeExceptionally(new IllegalStateException("Scanner stopped"));
             } finally { lock.unlock(); }
+            var stream=subscription.get();if(stream!=null)stream.close();
             var engine = featureAnalysis;
             if (engine != null) engine.close();
         }
@@ -281,10 +322,12 @@ public final class ScannerIngress implements AutoCloseable {
         if (mode.revision != workerRevision) { scanner.reset(); workerRevision = mode.revision; }
         StreamingScanner.Batch batch = mode.enabled ? scanner.accept(view) : null;
         if (channelBank != null && !channelStatuses.get().isEmpty()) {
-            channelBank.process(view);
+            var stream=subscription.get();
+            channelBank.process(view,stream);
             if (batch != null) for (var observation : batch.observations()) channelBank.observe(observation, scanner.fftSize());
             var statuses = channelBank.statuses();
             channelStatuses.set(statuses);
+            if(stream!=null && statuses.stream().noneMatch(value->value.id()==stream.channelId))stream.close();
             long id = monitoredChannel.get();
             var status = statuses.stream().filter(value -> value.id() == id).findFirst().orElse(null);
             if (status == null) { workerChannel = -1; channelSpectrum.set(null); }

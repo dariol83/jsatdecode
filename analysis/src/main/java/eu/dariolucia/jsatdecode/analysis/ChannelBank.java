@@ -142,7 +142,15 @@ public final class ChannelBank {
      * @param input borrowed read-only samples at the configured input rate
      * @return immutable channel status list
      */
-    public List<Status> process(IqSampleView input) {
+    public List<Status> process(IqSampleView input) { return process(input,null); }
+
+    /** Internal nonblocking sink receives an extracted block on the scanner worker. */
+    interface OutputSink {
+        void accept(long id,ChannelExtractor.Block block,long generation,long firstTimestampNanos);
+        default boolean accepts(long id) { return true; }
+        default void failure(RuntimeException failure) { }
+    }
+    List<Status> process(IqSampleView input,OutputSink sink) {
         Objects.requireNonNull(input);
         int count = input.complexSamples();
         if (count < 0 || count > 131072 || input.sampleIndex() < 0 || input.sampleRate() != inputRate)
@@ -155,7 +163,15 @@ public final class ChannelBank {
             anchorIndex = input.sampleIndex(); anchorTime = input.timestampNanos(); anchored = true;
         }
         if (count > 0) {
-            for (Channel channel : channels.values()) channel.append(channel.extractor.process(input));
+            for (Channel channel : channels.values()) {
+                var block=channel.extractor.process(input);channel.append(block);
+                if(sink!=null && sink.accepts(channel.id) && block.size()>0) {
+                    try {
+                        long time=Math.addExact(anchorTime,Math.round((block.firstInputIndex()-anchorIndex)*1e9/inputRate));
+                        sink.accept(channel.id,block,channel.generation,time);
+                    } catch(RuntimeException failure) { sink.failure(failure); }
+                }
+            }
             expectedIndex = end;
         }
         return statuses();

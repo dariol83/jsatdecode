@@ -82,7 +82,7 @@ public final class JSatInspector {
         private eu.dariolucia.jsatdecode.ui.swing.RxBufferIndicator.State reportedBufferState;
         private SpectrumFrame displayed;
         private long lastDiscoveryDisplay;
-        private volatile LiveAutomaticTrials liveTrials;
+        private volatile ManagedLiveTrials liveTrials;
 
         Session(InspectorPreferences preferences, InspectorSettings settings) {
             this.preferences = preferences;
@@ -470,7 +470,7 @@ public final class JSatInspector {
                     var factory=factories.next();
                     var providers=new ArrayList<eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory>();
                     for(var provider:java.util.ServiceLoader.load(eu.dariolucia.jsatdecode.api.analysis.SignalDemodulatorFactory.class)){if(providers.size()==64)break;providers.add(provider);}
-                    liveTrials=new LiveAutomaticTrials(id,factory.create(id,List.copyOf(providers)));
+                    liveTrials=new ManagedLiveTrials(scanner,new LiveAutomaticTrials(id,factory.create(id,List.copyOf(providers))));
                     onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Automatic trials started for channel "+id+"; waiting for evidence");});
                 } catch(Exception | java.util.ServiceConfigurationError e){
                     LOG.log(System.Logger.Level.WARNING,"Automatic trials failed to start",e);
@@ -497,7 +497,7 @@ public final class JSatInspector {
                         }
                     }
                     if(selected==null)throw new IllegalStateException("Demodulator provider unavailable");
-                    liveTrials=new LiveAutomaticTrials(id,service.createAssisted(id,selected,configuration,settings));
+                    liveTrials=new ManagedLiveTrials(scanner,new LiveAutomaticTrials(id,service.createAssisted(id,selected,configuration,settings)));
                     onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Assisted live trial started for channel "+id);});
                 }catch(Exception | java.util.ServiceConfigurationError e){
                     LOG.log(System.Logger.Level.WARNING,"Assisted live trial failed to start",e);
@@ -822,8 +822,8 @@ public final class JSatInspector {
                         var live=liveTrials;
                         if(scanner.channels().stream().noneMatch(c->c.id()==live.channelId())){stopAutomaticTrialsInternal();onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials stopped: channel closed");});}
                         else {
-                            String text=live.advance(scanner.channelData(live.channelId()),scanner.latestFeatures());
-                            var observation=live.observation();boolean assisted=live.assisted();var providerParameters=live.parameters();
+                            var snapshot=live.poll();
+                            String text=snapshot.status(); var observation=snapshot.observation();boolean assisted=snapshot.assisted();var providerParameters=snapshot.parameters();
                             onEdt(()->{if(liveTrials==live){window.displayAutomaticTrials(text);window.displayAutomaticObservation(live.channelId(),observation,assisted,providerParameters);}});
                         }
                     } catch(Exception e){stopAutomaticTrialsInternal();LOG.log(System.Logger.Level.WARNING,"Live trials stopped",e);onEdt(()->{window.displayAutomaticObservation(-1,null);window.displayAutomaticTrials("Live trials stopped: "+e.getMessage());});}

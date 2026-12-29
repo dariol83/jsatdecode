@@ -555,3 +555,82 @@ CF32 analysis blocks out of 4,096 offers and two dropped CS16 blocks in the
 full run; it passed its existing checks and did not enable this PM timing
 trial. These environment-dependent losses do not quantify the new trial's
 cost, but live throughput and continuity remain unqualified.
+
+## Automatic PM, channel streaming and exploratory additional recovery
+
+The automatic planner can now construct the tracking PM/BPSK-subcarrier trial
+when the same feature snapshot contains a residual-carrier PM alternative, a
+positive rate candidate and an observed, symmetric, non-truncated pair of broad
+sidebands around the carrier peak. The carrier and mean sideband offsets are
+initial priors, not a confirmed modulation or carrier/subcarrier estimate. The
+current provider requires 8–64 integer samples per symbol, so the rate is
+rounded only when within one percent of that grid. The explicit `subcarrier_hz`
+and default phase are forwarded to the provider and preserved with the latest
+observation/export. Poor or absent evidence produces no automatic PM trial.
+
+The standard scanner now offers one bounded extracted-channel subscription per
+scanner session. Inspector consumes it on a separate worker, coalesces only
+contiguous blocks with matching extraction metadata, and sends source-indexed
+blocks to the bounded trial runner. Stream overflow and blocks skipped while
+waiting for matching RF evidence are reported; gaps, transient samples and
+channel-generation changes cause trial resets. A scanner provider that does not
+implement the subscription continues to use the previous history polling
+adapter. The stream and trial queues can still drop data under load: this is not
+a claim of lossless or hardware-qualified real-time processing. The existing
+sample recorder and acquisition callback are unchanged.
+
+The Gardner and Gardner/Costas providers now support an OQPSK hypothesis: their
+Q timing samples are offset by half a symbol, with a corresponding aligned
+carrier detector. Automatic construction uses the tracking provider when its
+rate is suitable. The initial carrier, rate and timing remain tentative; there
+is no matched filter, calibrated lock detector or general pulse-shape guarantee.
+An independent rectangular OQPSK signal test with phase 0.25 rad, 0.3 Hz CFO,
+16 samples/symbol and block partitioning scored over 10,000 bits after 1,000
+symbols of settling with zero errors. This narrow reference is not general
+OQPSK qualification.
+
+A separate `jsatdecode.demod.noncoherent_fsk` ServiceLoader provider implements
+an instantaneous-frequency discriminator, per-symbol integration, and
+integer-grid timing acquisition for binary FSK, rectangular MSK and an
+exploratory noncoherent GMSK/GFSK case. The FSK2 family can be used for GFSK;
+the GMSK family denotes a modulation-index-0.5 candidate. Nominal deviation
+is configurable for FSK2; zero means symbol rate / 4. MSK/GMSK reject a
+nominal deviation inconsistent with modulation index 0.5. CFO and rate are supplied priors,
+only 8–64 integer samples/symbol are supported, and the timing grid does not
+track sample-clock drift. There is no Gaussian BT estimation or matched CPM
+sequence detector. An automatic 2-FSK trial may use the circular frequency mean
+and phase-increment 10th/90th percentiles as tentative centre/deviation priors;
+these can be biased by interference, noise, data imbalance or pulse shape.
+
+Independent random-bit, continuous-phase synthetic transmitters used 16
+samples/symbol, 0.2 Hz CFO and either rectangular frequency pulses or Gaussian
+frequency smoothing with standard deviation 0.4 symbol. Binary FSK, MSK,
+Gaussian-smoothed FSK and a Gaussian-smoothed h=0.5 candidate each scored at
+least 10,000 bits with zero errors after acquisition. These fixtures do not
+establish a complete GMSK BT operating envelope, cover noise or fades, compare
+to an independent receiver, or demonstrate tracking of time-varying CFO.
+
+A 4,096-symbol decision-axis dispersion is reported for BPSK/QPSK/OQPSK trials
+when finite energy exists. It is a fitted axis-amplitude statistic, depends on
+the chosen waveform and samples, and is not an EVM calibration or a carrier,
+timing or frame-lock assertion. Existing negligible-energy pruning and bounded
+retry behaviour remain; there is not yet a general evidence-ranked scheduler or
+validated quality/lock-based pruning.
+
+Remaining implementation includes robust OQPSK acquisition/tracking over
+fractional timing, CFO, shaped pulses and noise; FSK/GFSK/GMSK clock and CFO
+tracking, pulse/BT-aware modelling and additional profiles; adaptive OOK and
+16-QAM recovery; separate carrier/timing lock and loss reasons; evidence-based
+refinement, scheduling and pruning; richer monitoring and continuous bounded
+bit/soft export. Full synthetic, real-recording, hardware, GUI and sustained
+live-load qualification under the Phase 3 quality gates is still required.
+
+Verification for this continuation: the complete JDK 25 Maven reactor package
+passed after the PM, stream and additional demodulator changes. A subsequent
+focused analysis test run covered the final FSK prior construction and axis
+metric; Inspector stream integration was checked separately. Four desktop tests
+and one HackRF native-test-double test were skipped in the headless environment.
+The existing sustained scanner-load fixture reported 1,809 CF32 analysis drops
+out of 4,096 offers in that full run; it did not exercise the new live trial
+stream and is not a measurement of its capacity. Live-resource qualification
+and capture-based comparisons therefore remain open.

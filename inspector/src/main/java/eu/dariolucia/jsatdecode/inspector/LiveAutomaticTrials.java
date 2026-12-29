@@ -13,6 +13,8 @@ final class LiveAutomaticTrials implements AutoCloseable {
     LiveAutomaticTrials(long channelId,AutomaticTrialFactory.Session session){this.channelId=channelId;this.session=session;}
     long channelId(){return channelId;}
     boolean assisted(){return session.assisted();}
+    boolean requiresEvidence(){return session.requiresEvidence();}
+    void invalidateEvidence(){matchingEvidence=false;}
     java.util.Map<String,Double> parameters(){return java.util.Map.copyOf(session.providerParameters());}
     AutomaticTrialFactory.Observation observation(){return matchingEvidence?session.latestObservation():null;}
     String advance(ChannelData data,SignalFeatureFactory.Snapshot evidence){
@@ -38,6 +40,9 @@ final class LiveAutomaticTrials implements AutoCloseable {
             if(!session.offer(block))latest="Input block dropped by trial runner";
             cursor=end;
         }
+        return refresh();
+    }
+    String refresh(){
         for(int i=0;i<4;i++){var result=session.poll();if(result==null)break;latest=result;}
         String text=session.status()+"; history samples missed "+missing+"\n"+latest;
         return text.length()>512?text.substring(0,512)+"…":text;

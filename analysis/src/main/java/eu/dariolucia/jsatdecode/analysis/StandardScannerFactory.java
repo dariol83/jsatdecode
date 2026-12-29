@@ -109,6 +109,7 @@ public final class StandardScannerFactory implements SignalScannerFactory {
             return new ChannelData(iq, history.firstInputIndex(), history.timestampNanos(), history.generation(),
                     history.sampleRate(), history.decimation(), history.delayInputSamples(), history.transientSamples());
         }
+        @Override public ChannelStream subscribeChannel(long id) { return ingress.subscribeChannel(id); }
         @Override public void close() { ingress.close(); }
 
         @Override public Snapshot latest() {
